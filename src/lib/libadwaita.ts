@@ -101,6 +101,16 @@ export function serializeLinkRecord(record: LinkRecord): string {
 }
 
 /**
+ * How the state file holding `onDisk` (null: absent) must change to hold `record`: `text` null
+ * removes it (empty record); null when it already holds exactly that. Unparseable or
+ * non-canonical contents always differ, so a corrupt file is rewritten.
+ */
+export function stateFileChange(onDisk: string | null, record: LinkRecord): { text: string | null } | null {
+  const text = Object.keys(record).length === 0 ? null : serializeLinkRecord(record);
+  return text === onDisk ? null : { text };
+}
+
+/**
  * An entry is ours only if it is recorded and its symlink target is one of its recorded targets.
  * Recorded entries that no longer match are dropped from the record and left untouched.
  */

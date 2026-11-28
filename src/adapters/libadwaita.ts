@@ -1,6 +1,6 @@
 import type Gio from 'gi://Gio';
 import {
-  entriesToInspect, intentRecord, opStillValid, parseLinkRecord, planLinks, serializeLinkRecord, settledRecord,
+  entriesToInspect, intentRecord, opStillValid, parseLinkRecord, planLinks, settledRecord, stateFileChange,
   type ExistingEntry, type LinkPlan, type LinkRecord, type LinkSource, type OpOutcome,
 } from '../lib/libadwaita.js';
 import { joinPath } from '../lib/paths.js';
@@ -46,24 +46,24 @@ export interface LinkSyncResult extends LinkPlan { outcomes: OpOutcome[] }
 
 /** Writes or removes the state file so it holds `record`; returns its new contents (null: no file). */
 function saveRecord(path: string, onDisk: string | null, record: LinkRecord): string | null {
-  const text = Object.keys(record).length === 0 ? null : serializeLinkRecord(record);
-  if (text === onDisk) return onDisk;
-  if (text === null) removeIfExists(path);
-  else writeText(path, text);
-  return text;
+  const change = stateFileChange(onDisk, record);
+  if (change === null) return onDisk;
+  if (change.text === null) removeIfExists(path);
+  else writeText(path, change.text);
+  return change.text;
 }
 
 /**
  * Plans and executes. Before any op, the state file is written with intentRecord (the previous
  * record plus every target about to be linked); if that fails, nothing is done and the status is
  * 'error'. Each op re-checks its entry right before acting (opStillValid). Afterwards the state
- * file is rewritten to settledRecord (what was actually done), also when an op throws; an op or
- * state-file failure gives status 'error'.
+ * file is rewritten to settledRecord (what was actually done), also when an op throws, and also
+ * when it was unparseable; an op or state-file failure gives status 'error'.
  */
 export function syncLibadwaita(theme: string, enabled: boolean): LinkSyncResult {
   const path = libadwaitaStatePath();
-  const before = parseLinkRecord(readText(path));
-  let onDisk = Object.keys(before).length === 0 ? null : serializeLinkRecord(before);
+  let onDisk = readText(path);
+  const before = parseLinkRecord(onDisk);
   const p = plan(theme, enabled, before);
   const outcomes: OpOutcome[] = p.ops.map(() => 'not-run');
   if (p.ops.length > 0) {

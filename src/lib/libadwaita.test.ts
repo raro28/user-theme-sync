@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   UNLINKED_ENTRIES, entriesToInspect, intentRecord, linkableEntries, opStillValid, parseLinkRecord, planLinks, serializeLinkRecord,
-  settledRecord,
+  settledRecord, stateFileChange,
   type ExistingEntry, type LinkPlanInput, type LinkRecord,
 } from './libadwaita.js';
 
@@ -230,4 +230,17 @@ test('intent record covers every crash point of a sync', () => {
     assert.equal(next.status, 'linked', `after ${ran} ops`);
     assert.deepEqual(next.record, plan.record, `after ${ran} ops`);
   }
+});
+
+test('stateFileChange: corrupt file is rewritten or removed; canonical file left alone', () => {
+  const r = rec({ 'gtk.css': '/t/gtk.css' });
+  const text = serializeLinkRecord(r);
+  assert.equal(stateFileChange(null, {}), null);
+  assert.equal(stateFileChange(text, r), null);
+  assert.deepEqual(stateFileChange(null, r), { text });
+  assert.deepEqual(stateFileChange(text, {}), { text: null });
+  assert.deepEqual(parseLinkRecord('{garbage'), {});
+  assert.deepEqual(stateFileChange('{garbage', {}), { text: null });
+  assert.deepEqual(stateFileChange('{garbage', r), { text });
+  assert.deepEqual(stateFileChange('{"gtk.css":"/t/gtk.css","bad":"rel"}', r), { text });
 });
