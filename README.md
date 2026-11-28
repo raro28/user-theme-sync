@@ -34,7 +34,11 @@ gnome-extensions enable user-theme-sync@ekthor
 npm ci
 npm run check && npm run lint && npm test && npm run build
 npm run prefs:host      # run the preferences UI standalone under gjs (in-memory settings)
+XDG_CONFIG_HOME=/tmp/sandbox npm run prefs:host   # same, wallpaper editor on a sandbox config
 ```
+
+The wallpaper editor (Mural's) writes `$XDG_CONFIG_HOME/per-monitor-wallpaper/config.json`,
+also in the standalone host.
 
 ## License
 
