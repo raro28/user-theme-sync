@@ -3,6 +3,7 @@ import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import { syncLibadwaita } from '../adapters/libadwaita.js';
 import { applyWrites, currentMode, readSnapshot } from '../adapters/settings.js';
 import type { TargetId } from '../lib/catalog.js';
+import { EXTENSION_STATE } from '../lib/extensions.js';
 import { effectOfKeyChange, planApply, splitDeferred } from '../lib/plan.js';
 import { COLOR_SCHEME_KEY, INTERFACE_SCHEMA, LIBADWAITA_ENABLED_KEY, TARGET_IDS, USER_THEME_UUID, settingsKey } from '../lib/targets.js';
 
@@ -11,13 +12,10 @@ const TAG = '[user-theme-sync]';
 /** `Main.sessionMode.isLocked`; @girs/gnome-shell 51's SessionMode fields interface does not merge into the generic class. */
 const isLocked = (): boolean => (Main.sessionMode as unknown as { isLocked: boolean }).isLocked;
 
-/** ExtensionState.ACTIVE in GNOME 51 misc/extensionUtils.js (@girs 51 has older names). */
-const ACTIVE = 1;
-
 /** User Themes is loaded and its state is ACTIVE (its `changed::name` handler has live settings). */
 function userThemesActive(): boolean {
   const ext = Main.extensionManager.lookup(USER_THEME_UUID) as { state: number } | undefined;
-  return ext?.state === ACTIVE;
+  return ext?.state === EXTENSION_STATE.ACTIVE;
 }
 
 /**
@@ -75,8 +73,10 @@ export class ThemeSync {
     const mode = currentMode(this.iface);
     try {
       const { now, deferred } = splitDeferred(targets, targets.some(t => t === 'shell') && this.holdShell());
+      // A disabled target has nothing to write; enabling it re-applies it (effectOfKeyChange).
       for (const t of deferred) {
-        if (!this.deferred.has(t)) console.log(`${TAG} ${t}: deferred until unlocked and User Themes is active`);
+        if (this.deferred.has(t) || !this.settings.get_boolean(settingsKey(t, 'enabled'))) continue;
+        console.log(`${TAG} ${t}: deferred until unlocked and User Themes is active`);
         this.deferred.add(t);
       }
       for (const { write, result } of applyWrites(planApply(mode, readSnapshot(this.settings), now))) {
