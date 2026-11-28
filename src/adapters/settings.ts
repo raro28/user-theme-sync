@@ -1,6 +1,7 @@
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import type { TargetId } from '../lib/catalog.js';
+import { enableExtensionLists } from '../lib/extensions.js';
 import type { SettingsSnapshot, TargetSettings, Write } from '../lib/plan.js';
 import { joinPath } from '../lib/paths.js';
 import { modeForScheme, type Mode } from '../lib/scheme.js';
@@ -61,13 +62,12 @@ export function userThemesStatus(): UserThemesStatus {
   };
 }
 
-/** Adds User Themes' UUID to org.gnome.shell enabled-extensions and removes it from disabled-extensions. */
+/** Writes `enableExtensionLists` for User Themes to org.gnome.shell. */
 export function enableUserThemes(): void {
   const shell = new Gio.Settings({ schema_id: SHELL_SCHEMA });
-  const enabled = shell.get_strv(ENABLED_EXTENSIONS_KEY);
-  if (!enabled.includes(USER_THEME_UUID)) shell.set_strv(ENABLED_EXTENSIONS_KEY, [...enabled, USER_THEME_UUID]);
-  const disabled = shell.get_strv(DISABLED_EXTENSIONS_KEY);
-  if (disabled.includes(USER_THEME_UUID)) shell.set_strv(DISABLED_EXTENSIONS_KEY, disabled.filter(u => u !== USER_THEME_UUID));
+  const next = enableExtensionLists(shell.get_strv(ENABLED_EXTENSIONS_KEY), shell.get_strv(DISABLED_EXTENSIONS_KEY), USER_THEME_UUID);
+  if (next.enabled) shell.set_strv(ENABLED_EXTENSIONS_KEY, next.enabled);
+  if (next.disabled) shell.set_strv(DISABLED_EXTENSIONS_KEY, next.disabled);
 }
 
 export type WriteResult = 'written' | 'unchanged' | 'no-schema';
