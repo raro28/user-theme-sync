@@ -30,6 +30,15 @@ export default tseslint.config(
     },
   },
   {
+    // src/adapters runs in both the shell and the prefs process: Gio/GLib/GObject only.
+    files: ['src/adapters/**/*.ts'],
+    rules: {
+      'no-restricted-imports': ['error', {
+        patterns: [{ group: ['gi://*', '!gi://Gio', '!gi://GLib', '!gi://GObject', 'resource://**'], message: 'src/adapters is shared by the shell and prefs processes: Gio/GLib/GObject only.' }],
+      }],
+    },
+  },
+  {
     // src/lib is pure: no gi:// or resource:// at all.
     files: ['src/lib/**/*.ts'],
     rules: {
