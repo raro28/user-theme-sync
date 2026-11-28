@@ -24,6 +24,7 @@ export interface FakeEnv {
  */
 export class FakeStatus implements PrefsStatus {
   private listeners: (() => void)[] = [];
+  private readonly changedId: number;
 
   /** Called with a message when the page triggers an action that has no real effect here. */
   notify: (message: string) => void = () => {};
@@ -33,7 +34,13 @@ export class FakeStatus implements PrefsStatus {
     private settings: Gio.Settings,
     private catalog: Catalog,
   ) {
-    settings.connect('changed', () => this.emit());
+    this.changedId = settings.connect('changed', () => this.emit());
+  }
+
+  /** Disconnects from `settings` and drops the subscribers, like `LiveStatus.destroy()`. */
+  destroy(): void {
+    this.settings.disconnect(this.changedId);
+    this.listeners.length = 0;
   }
 
   get current(): FakeEnv {
