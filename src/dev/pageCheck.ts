@@ -1,4 +1,5 @@
-// Checks of src/ui/page.ts under gjs with the fake catalog and status: no writes while building,
+// Checks of src/ui/page.ts under gjs with the fake catalog and status: no writes while building
+// (the wallpaper config dir is created, empty),
 // the Light/Dark toggle drives the theme groups and the embedded WallpaperEditor before and after
 // forced GC (ModeView lifetime), the Open Mural row (launch context, error toast), the Per-Monitor
 // Wallpaper description and hint, rows for values not in the catalog, and the
@@ -45,10 +46,15 @@ const status = new FakeStatus({
   muralInstalled: true, muralLaunchFails: false,
 }, settings, fakeCatalog);
 const signals = new SignalConnections();
+// The editor's ConfigStore creates the config dir (gjs-check.sh: XDG_CONFIG_HOME in a temp dir).
+const wallpaperDir = Gio.File.new_for_path(GLib.build_filenamev([GLib.get_user_config_dir(), 'per-monitor-wallpaper']));
+const dirState = () => (wallpaperDir.query_exists(null) ? [...wallpaperDir.enumerate_children('standard::name', Gio.FileQueryInfoFlags.NONE, null)].map((i) => i.get_name()) : 'absent');
+check('wallpaper config dir before building', dirState(), 'absent');
 const page = buildPage(settings, fakeCatalog, status, settings.create_action(LIBADWAITA_ENABLED_KEY), signals);
 // Toasts go to the nearest Adw.ToastOverlay, as in Adw.PreferencesWindow.
 const win = new Adw.Window({ content: new Adw.ToastOverlay({ child: page }) });
 check('writes while building', writes, []);
+check('wallpaper config dir after building: created, empty', dirState(), []);
 
 function walk(w: Gtk.Widget, out: Gtk.Widget[] = []): Gtk.Widget[] {
   out.push(w);
