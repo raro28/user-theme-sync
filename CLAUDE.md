@@ -241,7 +241,11 @@ gjs -m .dev-build/prefs-host.js    # run an existing host build
 ```
 
 The host is an `Adw.Application` (`NON_UNIQUE`) that opens an `Adw.ApplicationWindow` holding
-both layout variants of `buildPage(...)` from `src/ui/page.ts` (A: side by side, B: per mode).
+the page from `buildPage(...)` in `src/ui/page.ts`: an `Adw.ToggleGroup` (Light/Dark, "Now" badge on the
+system mode) selects the mode edited by the theme rows, the libadwaita group and the wallpaper
+placeholder. The selected mode is the `mode` property of `ModeView` (`src/ui/modeView.ts`); the
+wallpaper slot (`wallpaperEditor` in `src/ui/wallpaper.ts`) is the one place to swap in Mural's
+`WallpaperEditor` with `show-mode-toggle=false`, binding its `mode` to `ModeView.mode`.
 `settings` is a `Gio.Settings` for `org.gnome.shell.extensions.user-theme-sync`, loaded from
 `dist/schemas` (resolved relative to the host file) over `Gio.memory_settings_backend_new()`,
 seeded with sample values; nothing is written to dconf. Catalog and status are fakes
@@ -250,12 +254,12 @@ switch, the active mode's Legacy apps theme and the fake user-owned `gtk.css`. T
 `libadwaita-enabled` when the built schema has it, else a stand-in `Gio.SimpleAction`. The
 extension need not be installed. A window opens on the user's display.
 
-In the window: the header-bar A/B toggle switches variant; the menu button flips fake status
+In the window: the header-bar menu button flips fake status
 (dark style, User Themes installed / enabled, user-owned `~/.config/gtk-4.0/gtk.css`).
 Start-up flags:
 
 ```bash
-npm run prefs:host -- --variant=b --style=dark --user-themes=on|off|missing --libadwaita=on --conflict=on --size=640x1000
+npm run prefs:host -- --style=dark --user-themes=on|off|missing --libadwaita=on --conflict=on --size=640x1000
 ```
 
 ## Settings contract
