@@ -37,14 +37,17 @@ value is skipped for `gtk`, `icons`, `cursor` (unset) and written for `shell`, w
 the libadwaita links. Nothing else is written, so a hand-set `gtk-theme` stays until the next
 trigger. Extension disable writes nothing and leaves the links in place.
 
-The shell target is deferred while the screen is locked and, after unlock, until User Themes is
-`ACTIVE` again (`splitDeferred`, `src/lib/plan.ts`; `ThemeSync` watches `Main.sessionMode`
-`updated` and `Main.extensionManager` `extension-state-changed`, both disconnected in `stop()`).
-The deferred write then applies the active mode's value at that time. Reason: User Themes has
-`session-modes` `["user"]`, so the shell disables it on lock and re-enables it asynchronously
-after unlock; its `disable()` leaves its `changed::name` handler connected with `_settings` null,
-so a `name` write in that window logs `JS ERROR: TypeError: can't access property "get_string",
-this._settings is null`. The other targets and the libadwaita links are applied while locked.
+The shell target is written only while the screen is unlocked and User Themes' extension state is
+`ACTIVE` (`Main.extensionManager.lookup(uuid).state`); otherwise it is deferred (`splitDeferred`,
+`src/lib/plan.ts`; `ThemeSync` watches `Main.sessionMode` `updated` and `Main.extensionManager`
+`extension-state-changed`, both disconnected in `stop()`). The deferred write then applies the
+active mode's value at that time. User Themes absent, not enabled, disabled at runtime, or in an
+error state means no `name` write (not enabled and disabled: verified headless, see "Runtime
+verification"; absent and error state: from the code). Reason: its `disable()` (on lock, since it
+has `session-modes` `["user"]`, or when the user disables it) leaves its `changed::name` handler
+connected with `_settings` null, so a `name` write while it is not `ACTIVE` logs `JS ERROR:
+TypeError: can't access property "get_string", this._settings is null`. The other targets and the
+libadwaita links are applied meanwhile.
 
 ## Chat format
 
@@ -310,12 +313,6 @@ enabled, with an Enable button when it is installed. Enable calls `enableUserThe
 (`src/adapters/settings.ts`): it appends the UUID to `enabled-extensions` when absent and removes
 it from `disabled-extensions` when present.
 
-Known limitation: after User Themes is disabled at runtime outside a lock (verified headless: UUID
-added to `disabled-extensions`, then a `color-scheme` flip), the shell write runs and User Themes
-logs `JS ERROR: TypeError: can't access property "get_string", this._settings is null`
-(`_changeTheme`, the handler its `disable()` leaves connected); the deferral covers only the lock
-and unlock cases.
-
 ## Relationship to per-monitor-wallpaper and Mural
 
 - **Wallpaper** is not written by this extension. `../per-monitor-wallpaper` follows
@@ -401,6 +398,13 @@ entries was rewritten canonical without any link op. A `color-scheme` flip while
 written and User Themes logged `loading user theme` for it; across three lock cycles and an
 extension disable while locked the shell log had 0 `JS ERROR` (the build before this change
 logged 10, all `this._settings is null` from User Themes' `_changeTheme`).
+
+Shell write only while User Themes is `ACTIVE` (21 checks, 0 failed): with User Themes
+`INITIALIZED` (not enabled), enabling the shell target wrote `icon-theme` and left `name`
+unchanged; `gnome-extensions enable` made it `ACTIVE` and the deferred `name` for the active mode
+was written; after `gnome-extensions disable` (`INACTIVE`) three `color-scheme` flips and a
+`shell-theme-light` edit wrote `icon-theme` and no `name`; re-enabling wrote the light value then
+current (`''`). 0 `JS ERROR` in the shell log.
 
 Prefs (`gnome-extensions prefs user-theme-sync@ekthor`, the real `dist/prefs.js`, same setup
 with `--virtual-monitor 1400x1400` and fake themes): pointer input and screenshots go through a
