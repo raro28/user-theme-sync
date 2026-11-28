@@ -1,0 +1,60 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<schemalist>
+  <schema id="org.gnome.shell.extensions.user-theme-sync" path="/org/gnome/shell/extensions/user-theme-sync/">
+    <!-- GTK3 theme: org.gnome.desktop.interface gtk-theme -->
+    <key name="gtk-theme-enabled" type="b">
+      <default>false</default>
+      <summary>Switch the GTK3 theme with the color scheme</summary>
+    </key>
+    <key name="gtk-theme-light" type="s">
+      <default>''</default>
+      <summary>GTK3 theme for light mode</summary>
+    </key>
+    <key name="gtk-theme-dark" type="s">
+      <default>''</default>
+      <summary>GTK3 theme for dark mode</summary>
+    </key>
+
+    <!-- Icon theme: org.gnome.desktop.interface icon-theme -->
+    <key name="icon-theme-enabled" type="b">
+      <default>false</default>
+      <summary>Switch the icon theme with the color scheme</summary>
+    </key>
+    <key name="icon-theme-light" type="s">
+      <default>''</default>
+      <summary>Icon theme for light mode</summary>
+    </key>
+    <key name="icon-theme-dark" type="s">
+      <default>''</default>
+      <summary>Icon theme for dark mode</summary>
+    </key>
+
+    <!-- Cursor theme: org.gnome.desktop.interface cursor-theme -->
+    <key name="cursor-theme-enabled" type="b">
+      <default>false</default>
+      <summary>Switch the cursor theme with the color scheme</summary>
+    </key>
+    <key name="cursor-theme-light" type="s">
+      <default>''</default>
+      <summary>Cursor theme for light mode</summary>
+    </key>
+    <key name="cursor-theme-dark" type="s">
+      <default>''</default>
+      <summary>Cursor theme for dark mode</summary>
+    </key>
+
+    <!-- Shell theme: org.gnome.shell.extensions.user-theme name (User Themes extension) -->
+    <key name="shell-theme-enabled" type="b">
+      <default>false</default>
+      <summary>Switch the shell theme with the color scheme</summary>
+    </key>
+    <key name="shell-theme-light" type="s">
+      <default>''</default>
+      <summary>Shell theme for light mode</summary>
+    </key>
+    <key name="shell-theme-dark" type="s">
+      <default>''</default>
+      <summary>Shell theme for dark mode</summary>
+    </key>
+  </schema>
+</schemalist>

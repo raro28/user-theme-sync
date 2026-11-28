@@ -1,0 +1,9 @@
+{
+  "uuid": "user-theme-sync@ekthor",
+  "name": "User Theme Sync",
+  "description": "Applies a per-mode GTK3, icon, cursor, and shell theme when the system color scheme switches between light and dark. The shell theme requires the User Themes extension.",
+  "shell-version": ["51"],
+  "settings-schema": "org.gnome.shell.extensions.user-theme-sync",
+  "url": "https://github.com/raro28/user-theme-sync",
+  "version": 1
+}
