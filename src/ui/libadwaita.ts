@@ -1,13 +1,14 @@
 import Adw from 'gi://Adw';
 import type Gio from 'gi://Gio';
 import Gtk from 'gi://Gtk?version=4.0';
+import type { SignalConnections } from '../adapters/signals.js';
 import type { Catalog } from '../lib/catalog.js';
 import type { Mode } from '../lib/scheme.js';
 import { settingsKey } from '../lib/targets.js';
 import { bindBoolAction } from './bind.js';
 import type { ModeView } from './modeView.js';
 import { MODE_ICON, MODE_LABEL, MODES } from './targets.js';
-import type { PageOptions, PrefsStatus } from './types.js';
+import type { PrefsStatus } from './types.js';
 
 const GTK4_CONFIG = '~/.config/gtk-4.0';
 
@@ -19,8 +20,9 @@ export function libadwaitaGroup(
   settings: Gio.Settings,
   catalog: Catalog,
   status: PrefsStatus,
-  options: PageOptions,
+  libadwaitaEnabled: Gio.Action,
   view: ModeView,
+  signals: SignalConnections,
 ): Adw.PreferencesGroup {
   const group = new Adw.PreferencesGroup({
     title: 'libadwaita apps',
@@ -32,7 +34,7 @@ export function libadwaitaGroup(
     subtitle: 'Uses each mode’s Legacy apps theme, also while the Legacy apps switch is off. '
       + 'Restart apps to apply.',
   });
-  bindBoolAction(toggle, options.libadwaitaEnabled);
+  bindBoolAction(toggle, libadwaitaEnabled, signals);
   group.add(toggle);
 
   const conflict = new Adw.ActionRow({
@@ -43,17 +45,27 @@ export function libadwaitaGroup(
   conflict.add_prefix(new Gtk.Image({ icon_name: 'dialog-warning-symbolic' }));
   group.add(conflict);
 
+  const error = new Adw.ActionRow({
+    title: `Links in ${GTK4_CONFIG} cannot be updated`,
+    use_markup: false,
+    css_classes: ['error'],
+  });
+  error.add_prefix(new Gtk.Image({ icon_name: 'dialog-error-symbolic' }));
+  group.add(error);
+
   const support = MODES.map((mode) => {
-    const row = supportRow(settings, catalog, status, mode, settingsKey('gtk', mode));
+    const row = supportRow(settings, catalog, status, mode, settingsKey('gtk', mode), signals);
     group.add(row);
     return { mode, row };
   });
 
   const syncStatus = () => {
-    const { status: link, conflicts } = status.snapshot().libadwaita;
+    const { status: link, conflicts, error: message } = status.snapshot().libadwaita;
     conflict.visible = link === 'conflict';
     conflict.subtitle = `${conflicts.map((c) => `${GTK4_CONFIG}/${c}`).join(', ')}. `
       + 'Move them away; nothing is linked until then.';
+    error.visible = link === 'error';
+    error.subtitle = message ?? '';
   };
   syncStatus();
   status.subscribe(syncStatus);
@@ -65,7 +77,14 @@ export function libadwaitaGroup(
 }
 
 /** The mode's Legacy apps theme and whether it ships GTK 4 styles; the active mode shows link state. */
-function supportRow(settings: Gio.Settings, catalog: Catalog, status: PrefsStatus, mode: Mode, key: string): Adw.ActionRow {
+function supportRow(
+  settings: Gio.Settings,
+  catalog: Catalog,
+  status: PrefsStatus,
+  mode: Mode,
+  key: string,
+  signals: SignalConnections,
+): Adw.ActionRow {
   const row = new Adw.ActionRow({ use_markup: false });
   row.add_prefix(new Gtk.Image({ icon_name: MODE_ICON[mode] }));
   const state = new Gtk.Box({ spacing: 6, valign: Gtk.Align.CENTER });
@@ -90,7 +109,7 @@ function supportRow(settings: Gio.Settings, catalog: Catalog, status: PrefsStatu
     row.subtitle = parts.join(' · ');
   };
   sync();
-  settings.connect(`changed::${key}`, sync);
+  signals.add(settings, settings.connect(`changed::${key}`, sync));
   status.subscribe(sync);
   return row;
 }

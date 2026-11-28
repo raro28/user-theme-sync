@@ -4,11 +4,13 @@
 // menu flips fake status. Run via `npm run prefs:host`.
 //
 // Flags: --style=light|dark  --user-themes=on|off|missing  --libadwaita=on|off
-//        --conflict=on|off (user-owned ~/.config/gtk-4.0/gtk.css)  --size=WxH
+//        --conflict=on|off (user-owned ~/.config/gtk-4.0/gtk.css)  --error=on|off (link record not
+//        writable)  --size=WxH
 import Adw from 'gi://Adw';
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import Gtk from 'gi://Gtk?version=4.0';
+import { SignalConnections } from '../adapters/signals.js';
 import { LIBADWAITA_ENABLED_KEY } from '../lib/targets.js';
 import { buildPage } from '../ui/page.js';
 import { fakeCatalog } from './fakeCatalog.js';
@@ -58,6 +60,7 @@ const status = new FakeStatus(
     mode: flags.get('style') === 'dark' ? 'dark' : 'light',
     userThemes: { installed: userThemes !== 'missing', enabled: userThemes === 'on' },
     userGtkCss: flags.get('conflict') === 'on',
+    recordUnwritable: flags.get('error') === 'on',
   },
   settings,
   fakeCatalog,
@@ -99,14 +102,21 @@ app.connect('activate', () => {
   window.add_action(boolAction('user-themes-enabled', () => env().userThemes.enabled, (v) =>
     status.update({ userThemes: { installed: v || env().userThemes.installed, enabled: v } })));
   window.add_action(boolAction('user-gtk-css', () => env().userGtkCss, (v) => status.update({ userGtkCss: v })));
+  window.add_action(boolAction('record-unwritable', () => env().recordUnwritable, (v) => status.update({ recordUnwritable: v })));
 
-  const page = buildPage(settings, fakeCatalog, status, { libadwaitaEnabled });
+  const signals = new SignalConnections();
+  window.connect('close-request', () => {
+    signals.disconnectAll();
+    return false;
+  });
+  const page = buildPage(settings, fakeCatalog, status, libadwaitaEnabled, signals);
 
   const menu = new Gio.Menu();
   menu.append('Dark style (system)', 'win.dark');
   menu.append('User Themes installed', 'win.user-themes-installed');
   menu.append('User Themes enabled', 'win.user-themes-enabled');
   menu.append('User-owned ~/.config/gtk-4.0/gtk.css', 'win.user-gtk-css');
+  menu.append('Link record not writable', 'win.record-unwritable');
   const mockMenu = new Gtk.MenuButton({
     icon_name: 'applications-engineering-symbolic',
     tooltip_text: 'Fake status',

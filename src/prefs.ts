@@ -1,24 +1,30 @@
 import type Adw from 'gi://Adw';
 import { ExtensionPreferences } from 'resource:///org/gnome/Shell/Extensions/js/extensions/prefs.js';
+import { loadCatalog } from './adapters/catalog.js';
+import { enableUserThemes } from './adapters/settings.js';
+import { SignalConnections } from './adapters/signals.js';
+import { LiveStatus } from './adapters/status.js';
+import { LIBADWAITA_ENABLED_KEY } from './lib/targets.js';
 import { buildPage } from './ui/page.js';
-import type { Catalog } from './lib/catalog.js';
 import type { PrefsStatus } from './ui/types.js';
-
-// Placeholders until the backend (src/lib/catalog.ts, status adapters) lands on main.
-const EMPTY_CATALOG: Catalog = { list: () => [] };
-const STATIC_STATUS: PrefsStatus = {
-  snapshot: () => ({
-    mode: 'light',
-    userThemes: { installed: true, enabled: true },
-    libadwaita: { status: 'disabled', conflicts: [] },
-  }),
-  subscribe: () => {},
-  enableUserThemes: () => {},
-  openMural: () => {},
-};
 
 export default class UserThemeSyncPreferences extends ExtensionPreferences {
   async fillPreferencesWindow(window: Adw.PreferencesWindow): Promise<void> {
-    window.add(buildPage(this.getSettings(), EMPTY_CATALOG, STATIC_STATUS));
+    const settings = this.getSettings();
+    const live = new LiveStatus(settings);
+    const status: PrefsStatus = {
+      snapshot: () => live.snapshot(),
+      subscribe: (onChange) => live.subscribe(onChange),
+      enableUserThemes,
+      // WIP: Mural is not launched yet.
+      openMural: () => {},
+    };
+    const signals = new SignalConnections();
+    window.add(buildPage(settings, loadCatalog(), status, settings.create_action(LIBADWAITA_ENABLED_KEY), signals));
+    window.connect('close-request', () => {
+      signals.disconnectAll();
+      live.destroy();
+      return false;
+    });
   }
 }

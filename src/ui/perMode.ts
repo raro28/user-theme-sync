@@ -2,6 +2,7 @@ import Adw from 'gi://Adw';
 import Gio from 'gi://Gio';
 import GObject from 'gi://GObject';
 import Gtk from 'gi://Gtk?version=4.0';
+import type { SignalConnections } from '../adapters/signals.js';
 import type { Catalog } from '../lib/catalog.js';
 import type { Mode } from '../lib/scheme.js';
 import { settingsKey } from '../lib/targets.js';
@@ -37,7 +38,12 @@ export function modeSwitcherGroup(status: PrefsStatus, view: ModeView): Adw.Pref
 }
 
 /** One group per mode, only the viewed one visible. */
-export function perModeGroups(settings: Gio.Settings, catalog: Catalog, view: ModeView): Adw.PreferencesGroup[] {
+export function perModeGroups(
+  settings: Gio.Settings,
+  catalog: Catalog,
+  view: ModeView,
+  signals: SignalConnections,
+): Adw.PreferencesGroup[] {
   const groups = MODES.map((mode) => {
     const group = new Adw.PreferencesGroup({
       title: 'Themes',
@@ -52,7 +58,7 @@ export function perModeGroups(settings: Gio.Settings, catalog: Catalog, view: Mo
         enable_search: themes.length > 8,
         expression: nameExpression(),
       });
-      bindThemeKey(settings, settingsKey(t.id, mode), row, themes);
+      bindThemeKey(settings, settingsKey(t.id, mode), row, themes, signals);
       const sw = new Gtk.Switch({ valign: Gtk.Align.CENTER, tooltip_text: `Switch ${t.title.toLowerCase()} with the style` });
       settings.bind(settingsKey(t.id, 'enabled'), sw, 'active', Gio.SettingsBindFlags.DEFAULT);
       row.add_suffix(sw);

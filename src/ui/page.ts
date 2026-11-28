@@ -1,40 +1,44 @@
 import Adw from 'gi://Adw';
 import type Gio from 'gi://Gio';
+import type { SignalConnections } from '../adapters/signals.js';
 import type { Catalog } from '../lib/catalog.js';
 import { settingsKey } from '../lib/targets.js';
 import { libadwaitaGroup } from './libadwaita.js';
 import { ModeView } from './modeView.js';
 import { modeSwitcherGroup, perModeGroups } from './perMode.js';
 import { installStyle } from './style.js';
-import type { PageOptions, PrefsStatus } from './types.js';
+import type { PrefsStatus } from './types.js';
 import { wallpaperGroup } from './wallpaper.js';
 
 /**
  * The preferences page. Shared by prefs.ts (gnome-extensions-app process) and
  * src/dev/prefsHost.ts (standalone gjs host), so it must not import resource:// modules.
+ * `libadwaitaEnabled`: `settings.create_action('libadwaita-enabled')`. Handlers on `settings` and
+ * `libadwaitaEnabled` go into `signals`; the caller disconnects them when the window closes.
  */
 export function buildPage(
   settings: Gio.Settings,
   catalog: Catalog,
   status: PrefsStatus,
-  options: PageOptions = {},
+  libadwaitaEnabled: Gio.Action,
+  signals: SignalConnections,
 ): Adw.PreferencesPage {
   installStyle();
   const page = new Adw.PreferencesPage({ title: 'Themes', icon_name: 'applications-graphics-symbolic' });
-  page.banner = userThemesBanner(settings, status);
+  page.banner = userThemesBanner(settings, status, signals);
 
   // One mode is edited at a time, picked with the toggle group; it starts on the system mode.
   const view = new ModeView();
   view.mode = status.snapshot().mode;
   page.add(modeSwitcherGroup(status, view));
-  for (const group of perModeGroups(settings, catalog, view)) page.add(group);
-  page.add(libadwaitaGroup(settings, catalog, status, options, view));
+  for (const group of perModeGroups(settings, catalog, view, signals)) page.add(group);
+  page.add(libadwaitaGroup(settings, catalog, status, libadwaitaEnabled, view, signals));
   page.add(wallpaperGroup(status, view));
   return page;
 }
 
 /** Shown while the shell target is on and User Themes is not installed and enabled. */
-function userThemesBanner(settings: Gio.Settings, status: PrefsStatus): Adw.Banner {
+function userThemesBanner(settings: Gio.Settings, status: PrefsStatus, signals: SignalConnections): Adw.Banner {
   const key = settingsKey('shell', 'enabled');
   const banner = new Adw.Banner();
   const sync = () => {
@@ -46,7 +50,7 @@ function userThemesBanner(settings: Gio.Settings, status: PrefsStatus): Adw.Bann
     banner.revealed = settings.get_boolean(key) && !(installed && enabled);
   };
   sync();
-  settings.connect(`changed::${key}`, sync);
+  signals.add(settings, settings.connect(`changed::${key}`, sync));
   status.subscribe(sync);
   banner.connect('button-clicked', () => status.enableUserThemes());
   return banner;
