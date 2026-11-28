@@ -1,6 +1,6 @@
 import type Gio from 'gi://Gio';
 import {
-  entriesToInspect, opStillValid, parseLinkRecord, planLinks, serializeLinkRecord, settledRecord,
+  entriesToInspect, intentRecord, opStillValid, parseLinkRecord, planLinks, serializeLinkRecord, settledRecord,
   type ExistingEntry, type LinkPlan, type LinkRecord, type LinkSource, type OpOutcome,
 } from '../lib/libadwaita.js';
 import { joinPath } from '../lib/paths.js';
@@ -8,7 +8,7 @@ import { LIBADWAITA_ENABLED_KEY, settingsKey } from '../lib/targets.js';
 import { currentThemeRoots, gtk4ConfigDir, libadwaitaStatePath } from './env.js';
 import {
   exists, inspectEntry, listNames, makeDirs, makeSymlink, readText, removeIfExists, removePath,
-  replaceSymlink, writeText,
+  replaceSymlink, unwritableReason, writeText,
 } from './fs.js';
 import { currentMode } from './settings.js';
 
@@ -22,10 +22,6 @@ export function resolveLibadwaitaSource(theme: string, roots: readonly string[] 
   return null;
 }
 
-function readRecord(): LinkRecord {
-  return parseLinkRecord(readText(libadwaitaStatePath()));
-}
-
 /** Inspects only the recorded entries, plus the theme's when enabled. */
 function plan(theme: string, enabled: boolean, record: LinkRecord): LinkPlan {
   const configDir = gtk4ConfigDir();
@@ -35,23 +31,49 @@ function plan(theme: string, enabled: boolean, record: LinkRecord): LinkPlan {
   return planLinks({ enabled, configDir, source, record, existing });
 }
 
-/** Plan for linking `theme` (side-effect free). Its status is what prefs shows. */
+/**
+ * Plan for linking `theme` (side-effect free). Its status is what prefs shows: 'error' when the
+ * plan has ops and the state file cannot be written, since syncLibadwaita then does nothing.
+ */
 export function inspectLibadwaita(theme: string, enabled: boolean): LinkPlan {
-  return plan(theme, enabled, readRecord());
+  const p = plan(theme, enabled, parseLinkRecord(readText(libadwaitaStatePath())));
+  const why = p.ops.length > 0 ? unwritableReason(libadwaitaStatePath()) : null;
+  return why === null ? p : { ...p, status: 'error', error: `cannot write the link record: ${why}` };
 }
 
 /** `outcomes`: one per op, same order. */
 export interface LinkSyncResult extends LinkPlan { outcomes: OpOutcome[] }
 
+/** Writes or removes the state file so it holds `record`; returns its new contents (null: no file). */
+function saveRecord(path: string, onDisk: string | null, record: LinkRecord): string | null {
+  const text = Object.keys(record).length === 0 ? null : serializeLinkRecord(record);
+  if (text === onDisk) return onDisk;
+  if (text === null) removeIfExists(path);
+  else writeText(path, text);
+  return text;
+}
+
 /**
- * Plans and executes. Each op re-checks its entry right before acting (opStillValid). The state
- * file is rewritten (only when changed) to what was actually done, also when an op throws; the
- * first failing op's error is rethrown.
+ * Plans and executes. Before any op, the state file is written with intentRecord (the previous
+ * record plus every target about to be linked); if that fails, nothing is done and the status is
+ * 'error'. Each op re-checks its entry right before acting (opStillValid). Afterwards the state
+ * file is rewritten to settledRecord (what was actually done), also when an op throws; an op or
+ * state-file failure gives status 'error'.
  */
 export function syncLibadwaita(theme: string, enabled: boolean): LinkSyncResult {
-  const before = readRecord();
+  const path = libadwaitaStatePath();
+  const before = parseLinkRecord(readText(path));
+  let onDisk = Object.keys(before).length === 0 ? null : serializeLinkRecord(before);
   const p = plan(theme, enabled, before);
   const outcomes: OpOutcome[] = p.ops.map(() => 'not-run');
+  if (p.ops.length > 0) {
+    try {
+      onDisk = saveRecord(path, onDisk, intentRecord(before, p.ops));
+    } catch (e) {
+      return { ...p, status: 'error', error: `cannot write the link record, nothing changed: ${e}`, outcomes };
+    }
+  }
+  let error: string | undefined;
   try {
     if (p.ops.some(o => o.op === 'link')) makeDirs(gtk4ConfigDir());
     p.ops.forEach((op, i) => {
@@ -64,15 +86,15 @@ export function syncLibadwaita(theme: string, enabled: boolean): LinkSyncResult 
         outcomes[i] = 'done';
       }
     });
-  } finally {
-    const record = settledRecord(p, outcomes);
-    const text = serializeLinkRecord(record);
-    if (text !== serializeLinkRecord(before)) {
-      if (Object.keys(record).length === 0) removeIfExists(libadwaitaStatePath());
-      else writeText(libadwaitaStatePath(), text);
-    }
+  } catch (e) {
+    error = `${e}`;
   }
-  return { ...p, outcomes };
+  try {
+    saveRecord(path, onDisk, settledRecord(p, outcomes));
+  } catch (e) {
+    error ??= `cannot write the link record: ${e}`;
+  }
+  return error === undefined ? { ...p, outcomes } : { ...p, status: 'error', error, outcomes };
 }
 
 /** inspectLibadwaita for the active mode's `gtk-theme-<mode>` and `libadwaita-enabled` in `settings`. */

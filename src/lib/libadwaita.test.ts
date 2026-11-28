@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  UNLINKED_ENTRIES, entriesToInspect, linkableEntries, opStillValid, parseLinkRecord, planLinks, serializeLinkRecord, settledRecord,
+  UNLINKED_ENTRIES, entriesToInspect, intentRecord, linkableEntries, opStillValid, parseLinkRecord, planLinks, serializeLinkRecord,
+  settledRecord,
   type ExistingEntry, type LinkPlanInput, type LinkRecord,
 } from './libadwaita.js';
 
@@ -13,11 +14,14 @@ const other: ExistingEntry = { kind: 'other' };
 const link = (target: string): ExistingEntry => ({ kind: 'symlink', target });
 
 const fullA = { dir: A, entries: ['gtk.css', 'gtk-dark.css', 'assets', 'windows-assets'] };
-const recA: LinkRecord = { assets: `${A}/assets`, 'gtk.css': `${A}/gtk.css`, 'windows-assets': `${A}/windows-assets` };
+type Rec = Record<string, string | string[]>;
+/** Record with one target per entry given as a string. */
+const rec = (r: Rec): LinkRecord => Object.fromEntries(Object.entries(r).map(([n, t]) => [n, typeof t === 'string' ? [t] : t]));
+const recA: Rec = { assets: `${A}/assets`, 'gtk.css': `${A}/gtk.css`, 'windows-assets': `${A}/windows-assets` };
 const linkedA = { assets: link(`${A}/assets`), 'gtk.css': link(`${A}/gtk.css`), 'windows-assets': link(`${A}/windows-assets`) };
 
-const input = (over: Partial<LinkPlanInput>): LinkPlanInput => ({
-  enabled: true, configDir: CFG, source: null, record: {}, existing: {}, ...over,
+const input = ({ record = {}, ...over }: Partial<Omit<LinkPlanInput, 'record'>> & { record?: Rec }): LinkPlanInput => ({
+  enabled: true, configDir: CFG, source: null, existing: {}, ...over, record: rec(record),
 });
 
 test('linkableEntries: all top-level entries except the denylist, sorted', () => {
@@ -30,8 +34,8 @@ test('linkableEntries: all top-level entries except the denylist, sorted', () =>
 
 test('entriesToInspect: record only when disabled; nothing when disabled with an empty record', () => {
   assert.deepEqual(entriesToInspect(false, fullA, {}), []);
-  assert.deepEqual(entriesToInspect(false, fullA, { 'gtk.css': `${A}/gtk.css` }), ['gtk.css']);
-  assert.deepEqual(entriesToInspect(true, fullA, { old: '/x/old' }), ['assets', 'gtk.css', 'old', 'windows-assets']);
+  assert.deepEqual(entriesToInspect(false, fullA, rec({ 'gtk.css': `${A}/gtk.css` })), ['gtk.css']);
+  assert.deepEqual(entriesToInspect(true, fullA, rec({ old: '/x/old' })), ['assets', 'gtk.css', 'old', 'windows-assets']);
   assert.deepEqual(entriesToInspect(true, null, {}), []);
 });
 
@@ -40,19 +44,20 @@ test('parseLinkRecord: drops invalid names, non-absolute targets, bad JSON', () 
   assert.deepEqual(parseLinkRecord('not json'), {});
   assert.deepEqual(parseLinkRecord('["gtk.css"]'), {});
   assert.deepEqual(parseLinkRecord('{"gtk.css":"/t/gtk.css","../x":"/t/x","a/b":"/t","rel":"t/rel","n":1,"..":"/t"}'),
-    { 'gtk.css': '/t/gtk.css' });
+    rec({ 'gtk.css': '/t/gtk.css' }));
+  assert.deepEqual(parseLinkRecord('{"a":["/t/a","/u/a"],"b":["/t/b","rel"],"c":[],"d":[1]}'), rec({ a: ['/t/a', '/u/a'] }));
 });
 
-test('serializeLinkRecord round-trips, keys sorted', () => {
-  const text = serializeLinkRecord({ 'gtk.css': '/t/gtk.css', assets: '/t/assets' });
-  assert.equal(text, '{\n  "assets": "/t/assets",\n  "gtk.css": "/t/gtk.css"\n}\n');
-  assert.deepEqual(parseLinkRecord(text), { assets: '/t/assets', 'gtk.css': '/t/gtk.css' });
+test('serializeLinkRecord round-trips, keys sorted; one target as a string', () => {
+  const text = serializeLinkRecord(rec({ 'gtk.css': '/t/gtk.css', assets: ['/t/assets', '/u/assets'] }));
+  assert.equal(text, '{\n  "assets": [\n    "/t/assets",\n    "/u/assets"\n  ],\n  "gtk.css": "/t/gtk.css"\n}\n');
+  assert.deepEqual(parseLinkRecord(text), rec({ assets: ['/t/assets', '/u/assets'], 'gtk.css': '/t/gtk.css' }));
 });
 
 test('fresh link of every entry except gtk-dark.css; record = what was linked', () => {
   const existing = { assets: absent, 'gtk.css': absent, 'windows-assets': absent };
   assert.deepEqual(planLinks(input({ source: fullA, existing })), {
-    status: 'linked', conflicts: [], record: recA,
+    status: 'linked', conflicts: [], record: rec(recA),
     ops: [
       { op: 'link', name: 'assets', path: `${CFG}/assets`, target: `${A}/assets` },
       { op: 'link', name: 'gtk.css', path: `${CFG}/gtk.css`, target: `${A}/gtk.css` },
@@ -63,7 +68,7 @@ test('fresh link of every entry except gtk-dark.css; record = what was linked', 
 
 test('already linked: no ops', () => {
   assert.deepEqual(planLinks(input({ source: fullA, record: recA, existing: linkedA })),
-    { status: 'linked', conflicts: [], record: recA, ops: [] });
+    { status: 'linked', conflicts: [], record: rec(recA), ops: [] });
 });
 
 test('switch theme: replace recorded links, remove recorded entries the new theme lacks', () => {
@@ -73,7 +78,7 @@ test('switch theme: replace recorded links, remove recorded entries the new them
     { op: 'remove', name: 'windows-assets', path: `${CFG}/windows-assets`, expect: `${A}/windows-assets` },
     { op: 'replace', name: 'gtk.css', path: `${CFG}/gtk.css`, target: `${B}/gtk.css`, expect: `${A}/gtk.css` },
   ]);
-  assert.deepEqual(plan.record, { 'gtk.css': `${B}/gtk.css` });
+  assert.deepEqual(plan.record, rec({ 'gtk.css': `${B}/gtk.css` }));
 });
 
 test('disabled: remove recorded links only; record emptied', () => {
@@ -141,7 +146,7 @@ test('user GTK config files in gtk-4.0 are not conflicts (never linked)', () => 
 test('foreign gtk-dark.css is not a conflict (never linked)', () => {
   const existing = { 'gtk.css': absent, 'gtk-dark.css': link('/usr/share/themes/Colloid/gtk-4.0/gtk-dark.css') };
   assert.deepEqual(planLinks(input({ source: { dir: A, entries: ['gtk.css', 'gtk-dark.css'] }, existing })), {
-    status: 'linked', conflicts: [], record: { 'gtk.css': `${A}/gtk.css` },
+    status: 'linked', conflicts: [], record: rec({ 'gtk.css': `${A}/gtk.css` }),
     ops: [{ op: 'link', name: 'gtk.css', path: `${CFG}/gtk.css`, target: `${A}/gtk.css` }],
   });
 });
@@ -181,13 +186,48 @@ test('settledRecord: per-op outcome', () => {
   // ops: remove assets, remove windows-assets, replace gtk.css, link new
   assert.deepEqual(plan.ops.map(o => `${o.op} ${o.name}`), ['remove assets', 'remove windows-assets', 'replace gtk.css', 'link new']);
   assert.deepEqual(settledRecord(plan, ['done', 'skipped', 'skipped', 'skipped']), {});
-  assert.deepEqual(settledRecord(plan, ['failed']), recA);
-  assert.deepEqual(settledRecord(plan, ['done', 'done', 'failed']), { 'gtk.css': `${A}/gtk.css` });
-  assert.deepEqual(settledRecord(plan, ['done', 'done', 'done', 'failed']), { 'gtk.css': `${B}/gtk.css` });
+  assert.deepEqual(settledRecord(plan, ['failed']), rec(recA));
+  // A failed rename leaves either target: both stay ours.
+  assert.deepEqual(settledRecord(plan, ['done', 'done', 'failed']), rec({ 'gtk.css': [`${A}/gtk.css`, `${B}/gtk.css`] }));
+  assert.deepEqual(settledRecord(plan, ['done', 'done', 'done', 'failed']), rec({ 'gtk.css': `${B}/gtk.css` }));
+  assert.deepEqual(settledRecord(plan, ['done', 'done', 'skipped', 'done']), rec({ new: `${B}/new` }));
 });
 
 test('settledRecord: untouched owned entries stay recorded', () => {
   const plan = planLinks(input({ source: { dir: A, entries: ['gtk.css', 'assets'] }, record: { 'gtk.css': `${A}/gtk.css` }, existing: { 'gtk.css': link(`${A}/gtk.css`), assets: absent } }));
-  assert.deepEqual(settledRecord(plan, ['not-run']), { 'gtk.css': `${A}/gtk.css` });
-  assert.deepEqual(settledRecord(plan, ['done']), { 'gtk.css': `${A}/gtk.css`, assets: `${A}/assets` });
+  assert.deepEqual(settledRecord(plan, ['not-run']), rec({ 'gtk.css': `${A}/gtk.css` }));
+  assert.deepEqual(settledRecord(plan, ['done']), rec({ 'gtk.css': `${A}/gtk.css`, assets: `${A}/assets` }));
+});
+
+test('either recorded target of an entry is ours; no op when it already holds the wanted one', () => {
+  const record = { 'gtk.css': [`${A}/gtk.css`, `${B}/gtk.css`] };
+  const onB = planLinks(input({ source: { dir: B, entries: ['gtk.css'] }, record, existing: { 'gtk.css': link(`${B}/gtk.css`) } }));
+  assert.deepEqual(onB, { status: 'linked', conflicts: [], record: rec({ 'gtk.css': `${B}/gtk.css` }), ops: [] });
+  const onA = planLinks(input({ source: { dir: B, entries: ['gtk.css'] }, record, existing: { 'gtk.css': link(`${A}/gtk.css`) } }));
+  assert.deepEqual(onA.ops, [{ op: 'replace', name: 'gtk.css', path: `${CFG}/gtk.css`, target: `${B}/gtk.css`, expect: `${A}/gtk.css` }]);
+  const off = planLinks(input({ enabled: false, record, existing: { 'gtk.css': link(`${B}/gtk.css`) } }));
+  assert.deepEqual(off.ops, [{ op: 'remove', name: 'gtk.css', path: `${CFG}/gtk.css`, expect: `${B}/gtk.css` }]);
+});
+
+test('intentRecord: previous record plus every link/replace target; removes keep their entry', () => {
+  const plan = planLinks(input({ source: { dir: B, entries: ['gtk.css', 'new'] }, record: recA, existing: { ...linkedA, new: absent } }));
+  assert.deepEqual(intentRecord(rec(recA), plan.ops), rec({
+    ...recA, 'gtk.css': [`${A}/gtk.css`, `${B}/gtk.css`], new: `${B}/new`,
+  }));
+  assert.deepEqual(intentRecord(rec(recA), []), rec(recA));
+  assert.deepEqual(intentRecord(rec({ x: '/old/x' }), [{ op: 'link', name: 'x', path: `${CFG}/x`, target: '/old/x' }]), rec({ x: '/old/x' }));
+});
+
+test('intent record covers every crash point of a sync', () => {
+  // Whatever subset of ops ran before a crash, the next plan owns every entry we left.
+  const before = rec(recA);
+  const plan = planLinks(input({ source: { dir: B, entries: ['gtk.css', 'new'] }, record: recA, existing: { ...linkedA, new: absent } }));
+  const intent = intentRecord(before, plan.ops);
+  for (let ran = 0; ran <= plan.ops.length; ran++) {
+    const existing: Record<string, ExistingEntry> = { ...linkedA, new: absent };
+    for (const op of plan.ops.slice(0, ran)) existing[op.name] = op.op === 'remove' ? absent : link(op.target);
+    const next = planLinks({ enabled: true, configDir: CFG, source: { dir: B, entries: ['gtk.css', 'new'] }, record: intent, existing });
+    assert.equal(next.status, 'linked', `after ${ran} ops`);
+    assert.deepEqual(next.record, plan.record, `after ${ran} ops`);
+  }
 });

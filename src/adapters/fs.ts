@@ -3,6 +3,9 @@ import GLib from 'gi://GLib';
 import type { ExistingEntry } from '../lib/libadwaita.js';
 
 const decoder = new TextDecoder();
+/** access(2) mode bits. */
+const W_OK = 2;
+const X_OK = 1;
 
 /** True if `path` exists (following symlinks). */
 export function exists(path: string): boolean {
@@ -93,6 +96,19 @@ export function replaceSymlink(path: string, target: string): void {
 export function writeText(path: string, text: string): void {
   GLib.mkdir_with_parents(GLib.path_get_dirname(path), 0o755);
   GLib.file_set_contents(path, new TextEncoder().encode(text));
+}
+
+/**
+ * Why writeText(path) would fail, judged from the file system without writing (null: no reason
+ * found): `path` is a directory, or the nearest existing ancestor of its dir is not a writable dir.
+ */
+export function unwritableReason(path: string): string | null {
+  if (GLib.file_test(path, GLib.FileTest.IS_DIR)) return `${path} is a directory`;
+  let dir = GLib.path_get_dirname(path);
+  while (!GLib.file_test(dir, GLib.FileTest.EXISTS) && dir !== '/') dir = GLib.path_get_dirname(dir);
+  if (!GLib.file_test(dir, GLib.FileTest.IS_DIR)) return `${dir} is not a directory`;
+  if (GLib.access(dir, W_OK | X_OK) !== 0) return `${dir} is not writable`;
+  return null;
 }
 
 /** Deletes `path`; no-op when absent. */

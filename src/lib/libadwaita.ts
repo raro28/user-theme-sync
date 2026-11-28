@@ -6,8 +6,11 @@ import { joinPath } from './paths.js';
  */
 export const UNLINKED_ENTRIES: readonly string[] = ['bookmarks', 'gtk-dark.css', 'servers', 'settings.ini'];
 
-/** Entry name in $XDG_CONFIG_HOME/gtk-4.0 -> absolute target this extension wrote there. */
-export type LinkRecord = Readonly<Record<string, string>>;
+/**
+ * Entry name in $XDG_CONFIG_HOME/gtk-4.0 -> absolute targets this extension may have left there:
+ * one after a sync completes; the old and the new target while a replace is in flight.
+ */
+export type LinkRecord = Readonly<Record<string, readonly string[]>>;
 
 export type ExistingEntry =
   | { kind: 'absent' }
@@ -45,11 +48,12 @@ export type LinkOp =
  * disabled: libadwaita-enabled is false. unsupported: enabled, but the theme has no gtk-4.0/gtk.css.
  * linked: links match the theme. conflict: an entry the theme provides is occupied by something
  * not in the record; nothing new is linked and only recorded links are removed.
+ * error: the state file or an op failed (`error` says why); ops are those planned.
  */
-export type LinkStatus = 'disabled' | 'unsupported' | 'linked' | 'conflict';
+export type LinkStatus = 'disabled' | 'unsupported' | 'linked' | 'conflict' | 'error';
 
-/** `record`: the state file after all ops succeed. */
-export interface LinkPlan { status: LinkStatus; ops: LinkOp[]; conflicts: string[]; record: LinkRecord }
+/** `record`: the state file after all ops succeed. `error`: set with status 'error'. */
+export interface LinkPlan { status: LinkStatus; ops: LinkOp[]; conflicts: string[]; record: LinkRecord; error?: string }
 
 function isEntryName(name: string): boolean {
   return name !== '' && name !== '.' && name !== '..' && !name.includes('/') && !name.includes('\0');
@@ -67,7 +71,12 @@ export function entriesToInspect(enabled: boolean, source: LinkSource | null, re
   return [...names].sort();
 }
 
-/** State file contents -> record. Unparseable text, invalid names and non-absolute targets are dropped. */
+const isTarget = (t: unknown): t is string => typeof t === 'string' && t.startsWith('/');
+
+/**
+ * State file contents -> record. A value is a target or a non-empty array of targets.
+ * Unparseable text, invalid names and values with a non-absolute target are dropped.
+ */
 export function parseLinkRecord(text: string | null): LinkRecord {
   if (text === null) return {};
   let data: unknown;
@@ -77,27 +86,36 @@ export function parseLinkRecord(text: string | null): LinkRecord {
     return {};
   }
   if (typeof data !== 'object' || data === null || Array.isArray(data)) return {};
-  return Object.fromEntries(Object.entries(data)
-    .filter((e): e is [string, string] => isEntryName(e[0]) && typeof e[1] === 'string' && e[1].startsWith('/')));
+  const record: Record<string, string[]> = {};
+  for (const [n, v] of Object.entries(data)) {
+    const targets: unknown[] = Array.isArray(v) ? v : [v];
+    if (isEntryName(n) && targets.length > 0 && targets.every(isTarget)) record[n] = targets as string[];
+  }
+  return record;
 }
 
+/** Keys sorted; an entry with one target is written as a string. */
 export function serializeLinkRecord(record: LinkRecord): string {
-  return `${JSON.stringify(Object.fromEntries(Object.keys(record).sort().map(n => [n, record[n]])), null, 2)}\n`;
+  const out = Object.keys(record).sort().map(n => [n, record[n].length === 1 ? record[n][0] : record[n]]);
+  return `${JSON.stringify(Object.fromEntries(out), null, 2)}\n`;
 }
 
 /**
- * An entry is ours only if it is recorded and its symlink target still equals the recorded
- * target. Recorded entries that no longer match are dropped from the record and left untouched.
+ * An entry is ours only if it is recorded and its symlink target is one of its recorded targets.
+ * Recorded entries that no longer match are dropped from the record and left untouched.
  */
 export function planLinks(input: LinkPlanInput): LinkPlan {
   const { record } = input;
   const path = (n: string) => joinPath(input.configDir, n);
   const at = (n: string): ExistingEntry => (Object.hasOwn(input.existing, n) ? input.existing[n] : { kind: 'other' });
-  const owned = Object.keys(record).filter(n => {
+  /** Current target of an owned entry. */
+  const held: Record<string, string> = {};
+  for (const n of Object.keys(record)) {
     const x = at(n);
-    return isEntryName(n) && x.kind === 'symlink' && x.target === record[n];
-  }).sort();
-  const remove = (n: string): LinkOp => ({ op: 'remove', name: n, path: path(n), expect: record[n] });
+    if (isEntryName(n) && x.kind === 'symlink' && record[n].includes(x.target)) held[n] = x.target;
+  }
+  const owned = Object.keys(held).sort();
+  const remove = (n: string): LinkOp => ({ op: 'remove', name: n, path: path(n), expect: held[n] });
 
   const source = input.enabled ? input.source : null;
   if (source === null) return { status: input.enabled ? 'unsupported' : 'disabled', ops: owned.map(remove), conflicts: [], record: {} };
@@ -110,9 +128,9 @@ export function planLinks(input: LinkPlanInput): LinkPlan {
   const ops: LinkOp[] = owned.filter(n => !entries.includes(n)).map(remove);
   for (const n of entries) {
     if (!owned.includes(n)) ops.push({ op: 'link', name: n, path: path(n), target: want[n] });
-    else if (record[n] !== want[n]) ops.push({ op: 'replace', name: n, path: path(n), target: want[n], expect: record[n] });
+    else if (held[n] !== want[n]) ops.push({ op: 'replace', name: n, path: path(n), target: want[n], expect: held[n] });
   }
-  return { status: 'linked', ops, conflicts: [], record: want };
+  return { status: 'linked', ops, conflicts: [], record: Object.fromEntries(entries.map(n => [n, [want[n]]])) };
 }
 
 /** Re-check right before an op: a link needs the entry absent; remove/replace need it to still hold `expect`. */
@@ -129,12 +147,31 @@ export type OpOutcome = 'done' | 'skipped' | 'failed' | 'not-run';
  * are kept; an op's entry is recorded only where it still holds our target.
  */
 export function settledRecord(plan: Pick<LinkPlan, 'ops' | 'record'>, outcomes: readonly OpOutcome[]): LinkRecord {
-  const record: Record<string, string> = { ...plan.record };
+  const record: Record<string, readonly string[]> = { ...plan.record };
   plan.ops.forEach((op, i) => {
     const o = outcomes[i] ?? 'not-run';
     delete record[op.name];
-    if (o === 'done' && op.op !== 'remove') record[op.name] = op.target;
-    else if ((o === 'failed' || o === 'not-run') && op.op !== 'link') record[op.name] = op.expect;
+    if (op.op === 'link') {
+      if (o === 'done') record[op.name] = [op.target];
+    } else if (o === 'done') {
+      if (op.op === 'replace') record[op.name] = [op.target];
+    } else if (o === 'failed' && op.op === 'replace') {
+      // A failed rename leaves the old or the new target.
+      record[op.name] = [op.expect, op.target];
+    } else if (o === 'not-run' || o === 'failed') {
+      record[op.name] = [op.expect];
+    }
   });
+  return record;
+}
+
+/** Record to write before any op runs: `before` plus every link/replace target, so a crash at any point leaves only recorded links. */
+export function intentRecord(before: LinkRecord, ops: readonly LinkOp[]): LinkRecord {
+  const record: Record<string, readonly string[]> = { ...before };
+  for (const op of ops) {
+    if (op.op === 'remove') continue;
+    const have = Object.hasOwn(record, op.name) ? record[op.name] : [];
+    if (!have.includes(op.target)) record[op.name] = [...have, op.target];
+  }
   return record;
 }

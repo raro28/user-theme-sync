@@ -46,7 +46,8 @@ export class ThemeSync {
     if (!libadwaita) return;
     try {
       const plan = syncLibadwaita(this.settings.get_string(settingsKey('gtk', mode)), this.settings.get_boolean(LIBADWAITA_ENABLED_KEY));
-      if (plan.status === 'conflict') console.warn(`${TAG} libadwaita: not ours, left untouched: ${plan.conflicts.join(', ')}`);
+      if (plan.status === 'error') console.error(`${TAG} libadwaita: ${plan.error}`);
+      if (plan.conflicts.length > 0) console.warn(`${TAG} libadwaita: not ours, left untouched: ${plan.conflicts.join(', ')}`);
       plan.ops.forEach((op, i) => {
         if (plan.outcomes[i] === 'skipped') console.warn(`${TAG} libadwaita: changed since planning, left untouched: ${op.path}`);
         else if (plan.outcomes[i] === 'done') console.log(`${TAG} libadwaita: ${op.op} ${op.path}${op.op === 'remove' ? '' : ` -> ${op.target}`}`);
