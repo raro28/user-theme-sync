@@ -14,6 +14,8 @@ jobs:
           node-version: '22'
       - name: Ensure glib-compile-schemas
         run: command -v glib-compile-schemas || (sudo apt-get update && sudo apt-get install -y libglib2.0-bin)
+      - name: Tag matches package.json version
+        run: test "${GITHUB_REF_NAME#v}" = "$(jq -r .version package.json)" || { echo "tag $GITHUB_REF_NAME != package.json version $(jq -r .version package.json)"; exit 1; }
       - run: npm ci
       - run: npm run check
       - run: npm run lint
