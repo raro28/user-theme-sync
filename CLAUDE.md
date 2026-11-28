@@ -65,13 +65,21 @@ The GUI connects to the backend and holds no logic.
 esbuild bundles `src/extension.ts` and `src/prefs.ts` separately (ESM) with `gi://*` and
 `resource://*` externalized. Types come from `@girs/*` (`tsconfig.json` `types`).
 
+`tsconfig.json` sets `useDefineForClassFields: false` and it must stay: typed class fields on
+`GObject.registerClass` subclasses otherwise compile to field definitions that shadow GObject
+properties under gjs.
+
+ESLint (`no-restricted-imports`, `eslint.config.js`) enforces the layering: `src/lib/**` imports
+no `gi://*` or `resource://*`; `gi://Gtk`, `gi://Gdk`, `gi://Adw` are allowed only in `src/ui/**`,
+`src/prefs.ts`, `src/dev/**`.
+
 ## Build & verify loop
 
 ```bash
-npm run check    # tsc --noEmit (excludes *.test.ts)
+npm run check    # tsc --noEmit (tsconfig.json: src without tests, GJS types; tsconfig.test.json: src/lib incl. *.test.ts, node types)
 npm run lint     # eslint src
 npm test         # esbuild src/lib/*.test.ts -> node --test
-npm run build    # dist/{extension.js,prefs.js,metadata.json}, dist/schemas/ (xml + gschemas.compiled)
+npm run build    # rm -rf dist, then dist/{extension.js,prefs.js,metadata.json}, dist/schemas/ (xml + gschemas.compiled)
 ```
 
 `npm run build` needs `glib-compile-schemas` (`glib2` on Fedora, `libglib2.0-bin` on Ubuntu).
@@ -129,13 +137,15 @@ is not (not implemented yet). This extension ships no stylesheet of its own.
 ## Install & runtime
 
 `./install.sh` runs `npm ci && npm run build`, symlinks `dist/` to
-`~/.local/share/gnome-shell/extensions/user-theme-sync@ekthor`, and enables it (`--copy` to
-copy, `--uninstall` to disable and remove). On Wayland a newly installed extension loads only
-after **one logout/login**.
+`~/.local/share/gnome-shell/extensions/user-theme-sync@ekthor`, and attempts
+`gnome-extensions enable` (`--copy` to copy, `--uninstall` to disable and remove). On GNOME 51
+that command exits 2 for a UUID the running shell has not loaded, so a first install is not
+enabled by the script: log out and back in once, then run
+`gnome-extensions enable user-theme-sync@ekthor`.
 
-Nested testing: `gnome-shell --devkit` is listed in `gnome-shell --help` on this host. It
-launches `/usr/libexec/mutter-devkit`, packaged as `mutter-devkit` (in the Fedora 45 repos, not
-installed here). Unverified: no devkit session has been run for this repo.
+Nested testing: `gnome-shell --devkit` is listed in `gnome-shell --help` on this host and
+`mutter-devkit` 51.1 is installed (`rpm -q mutter-devkit`; `/usr/libexec/mutter-devkit`).
+Unverified: no devkit session has been run for this repo.
 
 ## Roadmap (not built)
 
@@ -151,8 +161,8 @@ Inspiration only: https://github.com/tuberry/user-theme-x.
 Docs (this file, README, design notes) hold **current truth or explicitly-marked WIP only** —
 never "we said X, now Y" deliberation history. When something changes, rewrite in place.
 
-Specs and plans under `docs/superpowers/` **are committed** in this repo. Keep them current
-with reality.
+When present, specs and plans under `docs/superpowers/` are committed in this repo. Keep them
+current with reality.
 
 ## Working conventions
 

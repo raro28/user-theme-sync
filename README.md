@@ -10,12 +10,17 @@ Status: work in progress.
 ## Install
 
 ```bash
-./install.sh            # build dist/ then symlink it into the extensions dir + enable
+./install.sh            # build dist/ then symlink it into the extensions dir
 ./install.sh --copy     # copy instead of symlink
 ./install.sh --uninstall
 ```
 
-On Wayland a newly installed extension requires one logout/login before it loads.
+On GNOME 51 the first install is not enabled by the script (`gnome-extensions enable` exits 2 for an
+extension the running shell has not loaded). Log out and back in once, then run:
+
+```bash
+gnome-extensions enable user-theme-sync@ekthor
+```
 
 ## Development
 
