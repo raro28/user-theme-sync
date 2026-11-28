@@ -29,7 +29,12 @@ const settings = new Gio.Settings({ settings_schema: schema, backend: Gio.memory
 const app = new Adw.Application({ flags: Gio.ApplicationFlags.NON_UNIQUE });
 app.connect('activate', () => {
   const window = new Adw.PreferencesWindow({ application: app, title: 'User Theme Sync (prefs host)' });
-  window.add(buildPage(settings));
+  window.add(buildPage(settings, { list: () => [] }, {
+    snapshot: () => ({ mode: 'light', userThemesEnabled: true, libadwaitaConflict: null }),
+    subscribe: () => {},
+    enableUserThemes: () => {},
+    openMural: () => {},
+  }));
   window.present();
 });
 app.run([]);
