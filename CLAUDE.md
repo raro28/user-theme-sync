@@ -280,9 +280,11 @@ npm run prefs:host -- --style=dark --user-themes=on|off|missing --libadwaita=on 
 `libadwaitaStatus(settings)`). It re-queries at once on `org.gnome.desktop.interface
 color-scheme` and `org.gnome.shell enabled-extensions` / `disabled-extensions` changes, and 300 ms
 after the last change of this extension's keys or of `color-scheme`, so the shell's link sync has
-run; each re-query calls the subscribers. Changes in `~/.config/gtk-4.0` or the link record by
-other means are not watched: they show after the next such change or when prefs reopens. The
-theme catalog is scanned once per prefs window. `destroy()` disconnects and drops the
+run, or after the last event of a `Gio.FileMonitor` (`WATCH_MOVES`) on `$XDG_CONFIG_HOME/gtk-4.0`
+and on `$XDG_STATE_HOME/user-theme-sync` (the link record's dir); each re-query calls the
+subscribers. A watched dir that does not exist yet is picked up by GLib's inotify backend once
+created (about 4 s later in a scratch probe on this host). The theme catalog is scanned once per
+prefs window. `destroy()` (on `close-request`) disconnects, cancels the monitors and drops the
 subscribers.
 
 ## Settings contract
@@ -428,7 +430,12 @@ the prefs window, closes it.
 Prefs follow-ups (same setup): with `''` keys the Legacy apps, Icons and Cursor rows showed
 `Don’t change` and the Shell row `Default`; the Icons list started with `Don’t change`, the Shell
 list with `Default` and had no `Don’t change`; picking `Don’t change` on Icons set
-`icon-theme-light` from `FakeIconsL` to `''`.
+`icon-theme-light` from `FakeIconsL` to `''`. With the override `linked` and prefs open, replacing
+`~/.config/gtk-4.0/gtk.css` by a rename over it showed the conflict row 300 ms later (re-query
+logged by a line added to the installed copy) without reopening; after relinking, deleting
+`libadwaita-links.json` likewise showed `conflict` (the identical link is now unrecorded). On
+`close-request` both monitors logged `is_cancelled()` true. 0 `JS ERROR` in the shell and prefs
+logs.
 
 ## Roadmap (not built)
 
