@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Package a built dist/ for release.
+# Package a built dist/ for release. dist/ is copied wholesale; `npm run build` cleans it first.
 #   package.sh VERSION
 # Produces:
-#   user-theme-sync-VERSION.tar.gz  dir user-theme-sync@ekthor/ (dist files + LICENSE + README.md)
+#   user-theme-sync-VERSION.tar.gz  dir user-theme-sync@ekthor/ (all of dist/ + LICENSE + README.md)
 #   user-theme-sync-VERSION.zip     same files at the zip root (gnome-extensions install)
 set -euo pipefail
 
@@ -12,9 +12,13 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 STAGE="$(mktemp -d)"
 trap 'rm -rf -- "$STAGE"' EXIT
 
-mkdir -p "$STAGE/$UUID/schemas"
-cp "$ROOT"/dist/{extension.js,prefs.js,metadata.json} "$ROOT"/LICENSE "$ROOT"/README.md "$STAGE/$UUID/"
-cp "$ROOT"/dist/schemas/{*.gschema.xml,gschemas.compiled} "$STAGE/$UUID/schemas/"
+for f in extension.js prefs.js metadata.json schemas/gschemas.compiled; do
+  [ -f "$ROOT/dist/$f" ] || { echo "package.sh: dist/$f missing; run npm run build" >&2; exit 1; }
+done
+
+mkdir -p "$STAGE/$UUID"
+cp -r "$ROOT"/dist/. "$STAGE/$UUID/"
+cp "$ROOT"/LICENSE "$ROOT"/README.md "$STAGE/$UUID/"
 
 tar czf "$ROOT/user-theme-sync-$VERSION.tar.gz" -C "$STAGE" "$UUID"
 rm -f "$ROOT/user-theme-sync-$VERSION.zip"
