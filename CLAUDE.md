@@ -92,10 +92,14 @@ The GUI connects to the backend and holds no logic.
   `resource:///org/gnome/shell/extensions/extension.js`). Wiring only: starts/stops `ThemeSync`.
 - `src/prefs.ts` — prefs-process entry (`ExtensionPreferences` from
   `resource:///org/gnome/Shell/Extensions/js/extensions/prefs.js`). Wiring only: adds the page
-  from `src/ui/page.ts`.
+  from `src/ui/page.ts`. WIP: passes an empty catalog and a static status until the backend
+  lands.
 - `src/ui/` — GTK4/libadwaita widgets. Must not import `resource://` modules, so the
-  standalone host can load them.
-- `src/dev/prefsHost.ts` — standalone gjs host for `src/ui/` (development only; not shipped).
+  standalone host can load them. Entry: `buildPage(settings, catalog, status, options)`;
+  `Catalog`, `PrefsStatus`, `PageOptions` are in `src/ui/types.ts`. Binding and presentation
+  only.
+- `src/dev/` — standalone gjs host for `src/ui/` with a fake catalog and fake status
+  (development only; not shipped).
 
 esbuild bundles `src/extension.ts` and `src/prefs.ts` separately (ESM) with `gi://*` and
 `resource://*` externalized. Types come from `@girs/*` (`tsconfig.json` `types`).
@@ -234,12 +238,21 @@ npm run prefs:build                # build only
 gjs -m .dev-build/prefs-host.js    # run an existing host build
 ```
 
-The host is an `Adw.Application` (`NON_UNIQUE`) that opens an `Adw.PreferencesWindow` and adds
-`buildPage(settings)` from `src/ui/page.ts`. `settings` is a `Gio.Settings` for
-`org.gnome.shell.extensions.user-theme-sync`, loaded from `dist/schemas` (resolved relative to
-the host file) over `Gio.memory_settings_backend_new()`: values start at schema defaults and
-nothing is written to dconf. The extension need not be installed. A window opens on the
-user's display.
+The host is an `Adw.Application` (`NON_UNIQUE`) that opens an `Adw.ApplicationWindow` holding
+both layout variants of `buildPage(...)` from `src/ui/page.ts` (A: side by side, B: per mode).
+`settings` is a `Gio.Settings` for `org.gnome.shell.extensions.user-theme-sync`, loaded from
+`dist/schemas` (resolved relative to the host file) over `Gio.memory_settings_backend_new()`,
+seeded with sample values; nothing is written to dconf. Catalog and status are fakes
+(`src/dev/fakeCatalog.ts`, `src/dev/fakeStatus.ts`). `libadwaita-enabled` is not in the schema
+yet; the host passes a `Gio.SimpleAction` in its place. The extension need not be installed. A
+window opens on the user's display.
+
+In the window: the header-bar A/B toggle switches variant; the menu button flips fake status
+(dark style, User Themes enabled, user-owned `gtk-4.0/gtk.css`). Start-up flags:
+
+```bash
+npm run prefs:host -- --variant=b --style=dark --user-themes=off --conflict=on --size=640x1000
+```
 
 ## Settings contract
 
@@ -264,7 +277,8 @@ The schema is looked up in the default schema source, then in
 (`lookupSchema`, `src/adapters/settings.ts`). When it is absent the shell write is skipped and
 logged. `userThemesStatus()` returns `{ installed, enabled }`: `installed` = schema found;
 `enabled` = UUID in `org.gnome.shell enabled-extensions` and not in `disabled-extensions`. The
-prefs warning that uses it is not on `main` yet.
+prefs page shows a banner with an Enable button while the shell target is on and User Themes is
+not enabled (`PrefsStatus.userThemesEnabled`; WIP: `src/prefs.ts` not wired to it yet).
 
 ## Relationship to per-monitor-wallpaper and Mural
 
