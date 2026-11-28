@@ -11,6 +11,11 @@ Optional libadwaita override (off by default): symlinks the GTK theme's `gtk-4.0
 `~/.local/state/user-theme-sync/libadwaita-links.json`, are ever replaced or removed; existing
 files and links there are left untouched. Running libadwaita apps pick up a change on restart.
 
+The preferences embed Mural's per-monitor wallpaper editor for each mode. The wallpapers are
+applied by the Per-Monitor Wallpaper extension; the preferences say so when it is not installed or
+not running. Opening the preferences creates `~/.config/per-monitor-wallpaper/` if it is missing;
+its `config.json` is written only when a wallpaper or fit mode is picked.
+
 Status: work in progress.
 
 ## Install
@@ -39,6 +44,9 @@ XDG_CONFIG_HOME=/tmp/sandbox npm run prefs:host   # same, wallpaper editor on a 
 
 The wallpaper editor (Mural's) writes `$XDG_CONFIG_HOME/per-monitor-wallpaper/config.json`,
 also in the standalone host.
+
+`npm run check:gjs` (needs `gjs`, `gtk4-broadwayd`, `libadwaita`) runs the preferences page
+checks on a private display, including a check that closed preferences windows are collected.
 
 ## License
 
