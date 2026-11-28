@@ -29,19 +29,12 @@ export default tseslint.config(
     },
   },
   {
-    // Shell-side files: no Gtk/Gdk/Adw, static or dynamic.
+    // Every file outside src/ui, src/prefs.ts, src/dev: no Gtk/Gdk/Adw (static or dynamic), no src/ui.
     files: ['src/**/*.ts'],
     ignores: ['src/ui/**', 'src/prefs.ts', 'src/dev/**'],
     rules: {
-      'no-restricted-imports': ['error', { patterns: [NO_GI_UI] }],
-      'no-restricted-syntax': ['error', NO_DYNAMIC_GI_UI],
-    },
-  },
-  {
-    // Shell entry and runtime: additionally no src/ui.
-    files: ['src/extension.ts', 'src/runtime/**/*.ts'],
-    rules: {
       'no-restricted-imports': ['error', { patterns: [NO_GI_UI, NO_UI_DIR] }],
+      'no-restricted-syntax': ['error', NO_DYNAMIC_GI_UI],
     },
   },
   {
@@ -60,11 +53,11 @@ export default tseslint.config(
     },
   },
   {
-    // src/lib is pure: no gi:// or resource:// at all.
+    // src/lib is pure: no gi:// or resource:// at all, no src/ui.
     files: ['src/lib/**/*.ts'],
     rules: {
       'no-restricted-imports': ['error', {
-        patterns: [{ group: ['gi://*', 'resource://**'], message: 'src/lib must stay pure and node-testable.' }],
+        patterns: [{ group: ['gi://*', 'resource://**'], message: 'src/lib must stay pure and node-testable.' }, NO_UI_DIR],
       }],
     },
   },
