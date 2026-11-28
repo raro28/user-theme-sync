@@ -33,7 +33,7 @@ export function buildPage(
   page.add(modeSwitcherGroup(status, view));
   for (const group of perModeGroups(settings, catalog, view, signals)) page.add(group);
   page.add(libadwaitaGroup(settings, catalog, status, libadwaitaEnabled, view, signals));
-  page.add(wallpaperGroup(status, view));
+  page.add(wallpaperGroup(view));
   return page;
 }
 

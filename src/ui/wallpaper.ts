@@ -2,7 +2,6 @@ import Adw from 'gi://Adw';
 import Gtk from 'gi://Gtk?version=4.0';
 import type { ModeView } from './modeView.js';
 import { MODE_LABEL } from './targets.js';
-import type { PrefsStatus } from './types.js';
 
 // Placeholder: Mural's monitor arrangement and picker widget will replace the drawn tiles.
 const MONITORS = [
@@ -38,15 +37,11 @@ function wallpaperEditor(view: ModeView): Gtk.Widget {
   return new Adw.PreferencesRow({ activatable: false, focusable: false, child: content });
 }
 
-export function wallpaperGroup(status: PrefsStatus, view: ModeView): Adw.PreferencesGroup {
+export function wallpaperGroup(view: ModeView): Adw.PreferencesGroup {
   const group = new Adw.PreferencesGroup({
     title: 'Wallpaper',
     description: 'Per-monitor wallpapers for each style are set in Mural.',
   });
   group.add(wallpaperEditor(view));
-
-  const open = new Adw.ButtonRow({ title: 'Open Mural', end_icon_name: 'adw-external-link-symbolic' });
-  open.connect('activated', () => status.openMural());
-  group.add(open);
   return group;
 }

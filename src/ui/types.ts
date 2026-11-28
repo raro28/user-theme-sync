@@ -6,5 +6,4 @@ export interface PrefsStatus {
   /** Called after any snapshot field changes, including libadwaita status after a settings change. */
   subscribe(onChange: () => void): void;
   enableUserThemes(): void;
-  openMural(): void;
 }

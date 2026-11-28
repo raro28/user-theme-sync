@@ -99,10 +99,10 @@ The GUI connects to the backend and holds no logic.
   `resource:///org/gnome/Shell/Extensions/js/extensions/prefs.js`). Wiring only: adds the page
   from `src/ui/page.ts` with `loadCatalog()`, a `LiveStatus`, `enableUserThemes`,
   `settings.create_action('libadwaita-enabled')` and a `SignalConnections`; on the window's
-  `close-request` it disconnects both. WIP: the page's "Open Mural" button does nothing yet.
+  `close-request` it disconnects both.
 - `src/ui/` — GTK4/libadwaita widgets. Must not import `resource://` modules, so the
   standalone host can load them. Entry: `buildPage(settings, catalog, status, libadwaitaEnabled,
-  signals)`; `PrefsStatus` (snapshot, subscribe, `enableUserThemes`, `openMural`) is in
+  signals)`; `PrefsStatus` (snapshot, subscribe, `enableUserThemes`) is in
   `src/ui/types.ts`; data types come from `src/lib/` and `src/adapters/`. Handlers on `settings`
   and `libadwaitaEnabled` are added to `signals`. Binding and presentation only.
 - `src/dev/` — standalone gjs host for `src/ui/` with a fake catalog and fake status
@@ -434,7 +434,8 @@ list with `Default` and had no `Don’t change`; picking `Don’t change` on Ico
 `~/.config/gtk-4.0/gtk.css` by a rename over it showed the conflict row 300 ms later (re-query
 logged by a line added to the installed copy) without reopening; after relinking, deleting
 `libadwaita-links.json` likewise showed `conflict` (the identical link is now unrecorded). On
-`close-request` both monitors logged `is_cancelled()` true. 0 `JS ERROR` in the shell and prefs
+`close-request` both monitors logged `is_cancelled()` true. The Wallpaper group holds only the
+placeholder editor row. 0 `JS ERROR` in the shell and prefs
 logs.
 
 ## Roadmap (not built)

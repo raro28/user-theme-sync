@@ -16,8 +16,6 @@ export default class UserThemeSyncPreferences extends ExtensionPreferences {
       snapshot: () => live.snapshot(),
       subscribe: (onChange) => live.subscribe(onChange),
       enableUserThemes,
-      // WIP: Mural is not launched yet.
-      openMural: () => {},
     };
     const signals = new SignalConnections();
     window.add(buildPage(settings, loadCatalog(), status, settings.create_action(LIBADWAITA_ENABLED_KEY), signals));

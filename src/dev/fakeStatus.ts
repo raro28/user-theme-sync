@@ -57,10 +57,6 @@ export class FakeStatus implements PrefsStatus {
     this.notify('Fake: User Themes enabled');
   }
 
-  openMural(): void {
-    this.notify('Fake: would launch Mural');
-  }
-
   private libadwaita(): StatusSnapshot['libadwaita'] {
     if (!this.settings.get_boolean(LIBADWAITA_ENABLED_KEY)) return { status: 'disabled', conflicts: [] };
     const id = this.settings.get_string(settingsKey('gtk', this.env.mode));
