@@ -3,8 +3,7 @@
 A GNOME Shell extension that follows `org.gnome.desktop.interface color-scheme` and applies a
 per-mode (light/dark) GTK3 theme, icon theme, cursor theme, and shell theme.
 
-The shell theme is applied through GNOME's **User Themes** extension, which must be enabled. The
-preferences show a banner with an Enable button while it is not.
+The shell theme is applied through GNOME's **User Themes** extension (see Requires / Works with).
 
 Optional libadwaita override (off by default): symlinks the GTK theme's `gtk-4.0/` entries into
 `~/.config/gtk-4.0/`. Only links the extension created, recorded in
@@ -17,6 +16,22 @@ not running. Opening the preferences creates `~/.config/per-monitor-wallpaper/` 
 its `config.json` is written only when a wallpaper or fit mode is picked.
 
 Status: work in progress.
+
+![Preferences, light style](docs/screenshots/prefs-light.png)
+![Preferences, dark style](docs/screenshots/prefs-dark.png)
+
+## Requires / Works with
+
+| | Needed for | Required |
+|---|---|---|
+| GNOME Shell 51 | the extension (`metadata.json` pins `shell-version` to `51`) | yes |
+| GTK 4, libadwaita, Glycin (`gi://Gly`, `gi://GlyGtk4`) | the preferences window and its wallpaper editor | yes |
+| GNOME's **User Themes** extension | the Shell theme target. Without it the Shell target is not applied (while that target is on, the preferences show a banner with an Enable button); the other targets work | optional |
+| **Per-Monitor Wallpaper** >= 3.0.0 | applying the wallpapers picked in the wallpaper section; it reads the `light`/`dark` config the editor writes. The preferences warn while it is not installed, enabled or running | optional |
+| **Mural** app | the "Open Mural" row, shown only when the app is installed. Use >= 2.0.0: older versions write the legacy flat config, which Per-Monitor Wallpaper >= 3.0.0 reads as both styles | optional |
+
+Mural's wallpaper editor is bundled into the preferences at build time (`mural` v2.0.0); the
+Mural app is not needed at runtime.
 
 ## Install
 
