@@ -373,7 +373,8 @@ alive everything its closure scope (and the enclosing scopes) holds. Rules:
   status) go into `signals` or the status' subscribers; `addPage` drops both on `close-request`
   (`release` must clear the status' subscribers: `LiveStatus.destroy()`, `FakeStatus.destroy()`).
 - `fillPreferencesWindow` is not async and builds no closures itself (helpers `prefsStatus`,
-  `releaser`): with the same body in an async function every closed window stayed alive.
+  `releaser`): with the same body in an async function every closed window stayed alive
+  (observed in the headless-shell prefs run; `check:gjs` does not cover `src/prefs.ts`).
 
 ## Settings contract
 

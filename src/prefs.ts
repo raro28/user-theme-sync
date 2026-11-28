@@ -9,7 +9,8 @@ import type { PrefsStatus } from './ui/types.js';
 
 export default class UserThemeSyncPreferences extends ExtensionPreferences {
   // Not async, closures built in the helpers below: with this body in an async function every
-  // closed window stayed alive (src/dev/lifecycleCheck.ts).
+  // closed window stayed alive (observed in the headless-shell prefs run; check:gjs does not
+  // load this file).
   fillPreferencesWindow(window: Adw.PreferencesWindow): Promise<void> {
     const settings = this.getSettings();
     const catalog = loadCatalog();
