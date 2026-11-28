@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { iconRoots, joinPath, normalizePath, resolveLinkTarget, themeRoots } from './paths.js';
+import { iconRoots, joinPath, normalizePath, themeRoots } from './paths.js';
 
 test('normalizePath collapses separators, dots, trailing slash', () => {
   assert.equal(normalizePath('/usr//share/./themes/'), '/usr/share/themes');
@@ -12,11 +12,6 @@ test('normalizePath collapses separators, dots, trailing slash', () => {
 
 test('joinPath', () => {
   assert.equal(joinPath('/home/u/', '.themes'), '/home/u/.themes');
-});
-
-test('resolveLinkTarget: absolute and relative', () => {
-  assert.equal(resolveLinkTarget('/h/.config/gtk-4.0/gtk.css', '/h/.themes/T/gtk-4.0/gtk.css'), '/h/.themes/T/gtk-4.0/gtk.css');
-  assert.equal(resolveLinkTarget('/h/.config/gtk-4.0/gtk.css', '../../.themes/T/gtk-4.0/gtk.css'), '/h/.themes/T/gtk-4.0/gtk.css');
 });
 
 const dirs = { home: '/h', userDataDir: '/h/.local/share', systemDataDirs: ['/usr/local/share/', '/usr/share', '/usr/share/'] };

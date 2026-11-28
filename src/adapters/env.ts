@@ -17,3 +17,8 @@ export function currentIconRoots(): string[] {
 export function gtk4ConfigDir(): string {
   return joinPath(GLib.get_user_config_dir(), 'gtk-4.0');
 }
+
+/** $XDG_STATE_HOME/user-theme-sync/libadwaita-links.json: the links this extension wrote. */
+export function libadwaitaStatePath(): string {
+  return joinPath(GLib.get_user_state_dir(), 'user-theme-sync', 'libadwaita-links.json');
+}

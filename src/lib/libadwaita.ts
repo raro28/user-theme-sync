@@ -1,8 +1,10 @@
-import { joinPath, normalizePath, resolveLinkTarget } from './paths.js';
+import { joinPath } from './paths.js';
 
-/** Entries of a theme's gtk-4.0/ dir that are linked into $XDG_CONFIG_HOME/gtk-4.0/. */
-export const LINK_ENTRIES = ['gtk.css', 'gtk-dark.css', 'assets'] as const;
-export type LinkEntry = (typeof LINK_ENTRIES)[number];
+/** Entries of a theme's gtk-4.0/ dir that are not linked: GTK4 does not load a user gtk-dark.css. */
+export const UNLINKED_ENTRIES: readonly string[] = ['gtk-dark.css'];
+
+/** Entry name in $XDG_CONFIG_HOME/gtk-4.0 -> absolute target this extension wrote there. */
+export type LinkRecord = Readonly<Record<string, string>>;
 
 export type ExistingEntry =
   | { kind: 'absent' }
@@ -13,8 +15,8 @@ export type ExistingEntry =
 export interface LinkSource {
   /** `<theme root>/<theme>/gtk-4.0`. */
   dir: string;
-  /** Entries that exist in `dir`. */
-  entries: readonly LinkEntry[];
+  /** Names of the top-level entries in `dir`. */
+  entries: readonly string[];
 }
 
 export interface LinkPlanInput {
@@ -22,59 +24,90 @@ export interface LinkPlanInput {
   enabled: boolean;
   /** $XDG_CONFIG_HOME/gtk-4.0. */
   configDir: string;
-  /** themeRoots(); a symlink is ours only if it points at `<root>/<theme>/gtk-4.0/<entry>`. */
-  themeRoots: readonly string[];
   /** gtk-4.0 dir of the active mode's GTK theme; null when the theme is empty or has no gtk-4.0/gtk.css. */
   source: LinkSource | null;
-  existing: Readonly<Record<LinkEntry, ExistingEntry>>;
+  /** Links this extension wrote, from the state file. */
+  record: LinkRecord;
+  /** What occupies `configDir/<name>` for each name of entriesToInspect(); a missing name counts as foreign. */
+  existing: Readonly<Record<string, ExistingEntry>>;
 }
 
-export type LinkOp = { op: 'remove'; path: string } | { op: 'link'; path: string; target: string };
+/** `expect`: the target the entry must still hold right before it is removed or replaced. */
+export type LinkOp =
+  | { op: 'remove'; name: string; path: string; expect: string }
+  | { op: 'link'; name: string; path: string; target: string }
+  | { op: 'replace'; name: string; path: string; target: string; expect: string };
 
 /**
  * disabled: libadwaita-enabled is false. unsupported: enabled, but the theme has no gtk-4.0/gtk.css.
- * linked: links match the theme. conflict: a regular file or foreign symlink occupies an entry the
- * theme provides; nothing is linked and only our own links are removed.
+ * linked: links match the theme. conflict: an entry the theme provides is occupied by something
+ * not in the record; nothing new is linked and only recorded links are removed.
  */
 export type LinkStatus = 'disabled' | 'unsupported' | 'linked' | 'conflict';
 
-export interface LinkPlan { status: LinkStatus; ops: LinkOp[]; conflicts: LinkEntry[] }
+/** `record`: the state file after all ops succeed. */
+export interface LinkPlan { status: LinkStatus; ops: LinkOp[]; conflicts: string[]; record: LinkRecord }
 
-/** True when the symlink at `linkPath` (stored target `target`) points at `<root>/<theme>/gtk-4.0/<entry>`. */
-export function isManagedLink(linkPath: string, target: string, entry: LinkEntry, themeRoots: readonly string[]): boolean {
-  const resolved = resolveLinkTarget(linkPath, target);
-  return themeRoots.some(root => {
-    const prefix = `${normalizePath(root)}/`;
-    if (!resolved.startsWith(prefix)) return false;
-    const parts = resolved.slice(prefix.length).split('/');
-    return parts.length === 3 && parts[1] === 'gtk-4.0' && parts[2] === entry;
-  });
+function isEntryName(name: string): boolean {
+  return name !== '' && name !== '.' && name !== '..' && !name.includes('/') && !name.includes('\0');
 }
 
+/** Entries of a theme's gtk-4.0/ dir that get linked, sorted. */
+export function linkableEntries(names: readonly string[]): string[] {
+  return names.filter(n => isEntryName(n) && !UNLINKED_ENTRIES.includes(n)).sort();
+}
+
+/** Names planLinks needs in `existing`: the recorded ones, plus the theme's when enabled. */
+export function entriesToInspect(enabled: boolean, source: LinkSource | null, record: LinkRecord): string[] {
+  const names = new Set(Object.keys(record));
+  if (enabled && source) for (const n of linkableEntries(source.entries)) names.add(n);
+  return [...names].sort();
+}
+
+/** State file contents -> record. Unparseable text, invalid names and non-absolute targets are dropped. */
+export function parseLinkRecord(text: string | null): LinkRecord {
+  if (text === null) return {};
+  let data: unknown;
+  try {
+    data = JSON.parse(text);
+  } catch {
+    return {};
+  }
+  if (typeof data !== 'object' || data === null || Array.isArray(data)) return {};
+  return Object.fromEntries(Object.entries(data)
+    .filter((e): e is [string, string] => isEntryName(e[0]) && typeof e[1] === 'string' && e[1].startsWith('/')));
+}
+
+export function serializeLinkRecord(record: LinkRecord): string {
+  return `${JSON.stringify(Object.fromEntries(Object.keys(record).sort().map(n => [n, record[n]])), null, 2)}\n`;
+}
+
+/**
+ * An entry is ours only if it is recorded and its symlink target still equals the recorded
+ * target. Recorded entries that no longer match are dropped from the record and left untouched.
+ */
 export function planLinks(input: LinkPlanInput): LinkPlan {
+  const { record } = input;
+  const path = (n: string) => joinPath(input.configDir, n);
+  const at = (n: string): ExistingEntry => (Object.hasOwn(input.existing, n) ? input.existing[n] : { kind: 'other' });
+  const owned = Object.keys(record).filter(n => {
+    const x = at(n);
+    return isEntryName(n) && x.kind === 'symlink' && x.target === record[n];
+  }).sort();
+  const remove = (n: string): LinkOp => ({ op: 'remove', name: n, path: path(n), expect: record[n] });
+
   const source = input.enabled ? input.source : null;
-  const status: LinkStatus = !input.enabled ? 'disabled' : source === null ? 'unsupported' : 'linked';
-  const path = (e: LinkEntry) => joinPath(input.configDir, e);
-  const desired = (e: LinkEntry) => (source?.entries.includes(e) ? joinPath(source.dir, e) : null);
-  const managed = (e: LinkEntry) => {
-    const x = input.existing[e];
-    return x.kind === 'symlink' && isManagedLink(path(e), x.target, e, input.themeRoots);
-  };
+  if (source === null) return { status: input.enabled ? 'unsupported' : 'disabled', ops: owned.map(remove), conflicts: [], record: {} };
 
-  const conflicts = LINK_ENTRIES.filter(e => desired(e) !== null && input.existing[e].kind !== 'absent' && !managed(e));
-  if (conflicts.length > 0) {
-    return { status: 'conflict', conflicts, ops: LINK_ENTRIES.filter(managed).map(e => ({ op: 'remove', path: path(e) })) };
-  }
+  const entries = linkableEntries(source.entries);
+  const conflicts = entries.filter(n => at(n).kind !== 'absent' && !owned.includes(n));
+  if (conflicts.length > 0) return { status: 'conflict', ops: owned.map(remove), conflicts, record: {} };
 
-  const ops: LinkOp[] = [];
-  for (const e of LINK_ENTRIES) {
-    const want = desired(e);
-    const x = input.existing[e];
-    if (managed(e)) {
-      if (x.kind === 'symlink' && want !== null && resolveLinkTarget(path(e), x.target) === want) continue;
-      ops.push({ op: 'remove', path: path(e) });
-    }
-    if (want !== null) ops.push({ op: 'link', path: path(e), target: want });
+  const want: Record<string, string> = Object.fromEntries(entries.map(n => [n, joinPath(source.dir, n)]));
+  const ops: LinkOp[] = owned.filter(n => !entries.includes(n)).map(remove);
+  for (const n of entries) {
+    if (!owned.includes(n)) ops.push({ op: 'link', name: n, path: path(n), target: want[n] });
+    else if (record[n] !== want[n]) ops.push({ op: 'replace', name: n, path: path(n), target: want[n], expect: record[n] });
   }
-  return { status, ops, conflicts: [] };
+  return { status: 'linked', ops, conflicts: [], record: want };
 }

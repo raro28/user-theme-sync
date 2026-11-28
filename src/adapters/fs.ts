@@ -59,3 +59,53 @@ export function makeSymlink(path: string, target: string): void {
 export function removePath(path: string): void {
   Gio.File.new_for_path(path).delete(null);
 }
+
+/** Names of all entries in `dir` (any type); [] when unreadable. */
+export function listNames(dir: string): string[] {
+  const names: string[] = [];
+  try {
+    const en = Gio.File.new_for_path(dir).enumerate_children('standard::name', Gio.FileQueryInfoFlags.NOFOLLOW_SYMLINKS, null);
+    for (let info = en.next_file(null); info !== null; info = en.next_file(null)) names.push(info.get_name());
+    en.close(null);
+  } catch {
+    // Missing or unreadable dir: no entries.
+  }
+  return names;
+}
+
+/** True when `path` is a symlink whose stored target is exactly `target`. */
+export function isSymlinkTo(path: string, target: string): boolean {
+  const x = inspectEntry(path);
+  return x.kind === 'symlink' && x.target === target;
+}
+
+/**
+ * Atomically points the symlink at `path` to `target`: a symlink made at a temp name in the
+ * same dir is renamed over `path` (rename(2); an existing symlink is replaced, not followed).
+ */
+export function replaceSymlink(path: string, target: string): void {
+  const dest = Gio.File.new_for_path(path);
+  const tmp = Gio.File.new_for_path(`${GLib.path_get_dirname(path)}/.${GLib.path_get_basename(path)}.${GLib.uuid_string_random()}.tmp`);
+  tmp.make_symbolic_link(target, null);
+  try {
+    tmp.move(dest, Gio.FileCopyFlags.OVERWRITE | Gio.FileCopyFlags.NOFOLLOW_SYMLINKS, null, null);
+  } catch (e) {
+    tmp.delete(null);
+    throw e;
+  }
+}
+
+/** Writes `text` to `path` atomically (GLib temp file + rename), creating parent dirs. */
+export function writeText(path: string, text: string): void {
+  GLib.mkdir_with_parents(GLib.path_get_dirname(path), 0o755);
+  GLib.file_set_contents(path, new TextEncoder().encode(text));
+}
+
+/** Deletes `path`; no-op when absent. */
+export function removeIfExists(path: string): void {
+  try {
+    Gio.File.new_for_path(path).delete(null);
+  } catch (e) {
+    if (!(e instanceof GLib.Error && e.matches(Gio.IOErrorEnum, Gio.IOErrorEnum.NOT_FOUND))) throw e;
+  }
+}

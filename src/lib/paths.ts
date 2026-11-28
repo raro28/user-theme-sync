@@ -28,13 +28,6 @@ export function joinPath(...parts: string[]): string {
   return normalizePath(parts.join('/'));
 }
 
-/** Absolute target of a symlink at `linkPath` whose stored target is `target`. */
-export function resolveLinkTarget(linkPath: string, target: string): string {
-  if (target.startsWith('/')) return normalizePath(target);
-  const dir = normalizePath(linkPath).replace(/\/[^/]*$/, '') || '/';
-  return joinPath(dir, target);
-}
-
 function searchPath(d: DataDirs, dotName: string, dataName: string): string[] {
   const all = [joinPath(d.home, dotName), joinPath(d.userDataDir, dataName),
     ...d.systemDataDirs.map(s => joinPath(s, dataName))];
