@@ -1,7 +1,7 @@
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import type { TargetId } from '../lib/catalog.js';
-import { enableExtensionLists } from '../lib/extensions.js';
+import { enableExtensionLists, type UserThemesStatus } from '../lib/extensions.js';
 import type { SettingsSnapshot, TargetSettings, Write } from '../lib/plan.js';
 import { joinPath } from '../lib/paths.js';
 import { modeForScheme, type Mode } from '../lib/scheme.js';
@@ -46,14 +46,8 @@ export function lookupSchema(id: string, uuid?: string): Gio.SettingsSchema | nu
   return null;
 }
 
-export interface UserThemesStatus {
-  /** Schema `org.gnome.shell.extensions.user-theme` is installed (the shell target can be written). */
-  installed: boolean;
-  /** UUID is in org.gnome.shell enabled-extensions and not in disabled-extensions. */
-  enabled: boolean;
-}
-
-export function userThemesStatus(): UserThemesStatus {
+/** User Themes' install and enable settings; `state` comes from the shell (prefs: `LiveStatus`). */
+export function userThemesStatus(): Omit<UserThemesStatus, 'state'> {
   const shell = new Gio.Settings({ schema_id: SHELL_SCHEMA });
   return {
     installed: lookupSchema(USER_THEME_SCHEMA, USER_THEME_UUID) !== null,

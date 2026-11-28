@@ -3,7 +3,7 @@
 // into dist/schemas, so nothing is written to dconf. Catalog and status are fakes; the header-bar
 // menu flips fake status. Run via `npm run prefs:host`.
 //
-// Flags: --style=light|dark  --user-themes=on|off|missing  --libadwaita=on|off
+// Flags: --style=light|dark  --user-themes=on|off|missing|failed  --libadwaita=on|off
 //        --conflict=on|off (user-owned ~/.config/gtk-4.0/gtk.css)  --error=on|off (link record not
 //        writable)  --size=WxH
 import Adw from 'gi://Adw';
@@ -58,7 +58,11 @@ const userThemes = flags.get('user-themes') ?? 'on';
 const status = new FakeStatus(
   {
     mode: flags.get('style') === 'dark' ? 'dark' : 'light',
-    userThemes: { installed: userThemes !== 'missing', enabled: userThemes === 'on' },
+    userThemes: {
+      installed: userThemes !== 'missing',
+      enabled: userThemes === 'on' || userThemes === 'failed',
+      state: userThemes === 'on' ? 'active' : userThemes === 'failed' ? 'failed' : 'inactive',
+    },
     userGtkCss: flags.get('conflict') === 'on',
     recordUnwritable: flags.get('error') === 'on',
   },
@@ -97,10 +101,16 @@ app.connect('activate', () => {
     status.update({ mode: v ? 'dark' : 'light' });
     applyStyle();
   }));
-  window.add_action(boolAction('user-themes-installed', () => env().userThemes.installed, (v) =>
-    status.update({ userThemes: { installed: v, enabled: v && env().userThemes.enabled } })));
+  window.add_action(boolAction('user-themes-installed', () => env().userThemes.installed, (v) => {
+    const enabled = v && env().userThemes.enabled;
+    status.update({ userThemes: { installed: v, enabled, state: enabled ? 'active' : 'inactive' } });
+  }));
   window.add_action(boolAction('user-themes-enabled', () => env().userThemes.enabled, (v) =>
-    status.update({ userThemes: { installed: v || env().userThemes.installed, enabled: v } })));
+    status.update({ userThemes: { installed: v || env().userThemes.installed, enabled: v, state: v ? 'active' : 'inactive' } })));
+  window.add_action(boolAction('user-themes-failed', () => env().userThemes.state === 'failed', (v) => {
+    const ut = env().userThemes;
+    status.update({ userThemes: { ...ut, state: v ? 'failed' : ut.enabled ? 'active' : 'inactive' } });
+  }));
   window.add_action(boolAction('user-gtk-css', () => env().userGtkCss, (v) => status.update({ userGtkCss: v })));
   window.add_action(boolAction('record-unwritable', () => env().recordUnwritable, (v) => status.update({ recordUnwritable: v })));
 
@@ -115,6 +125,7 @@ app.connect('activate', () => {
   menu.append('Dark style (system)', 'win.dark');
   menu.append('User Themes installed', 'win.user-themes-installed');
   menu.append('User Themes enabled', 'win.user-themes-enabled');
+  menu.append('User Themes failed to load', 'win.user-themes-failed');
   menu.append('User-owned ~/.config/gtk-4.0/gtk.css', 'win.user-gtk-css');
   menu.append('Link record not writable', 'win.record-unwritable');
   const mockMenu = new Gtk.MenuButton({

@@ -1,7 +1,7 @@
 import type Gio from 'gi://Gio';
-import type { UserThemesStatus } from '../adapters/settings.js';
 import type { StatusSnapshot } from '../adapters/status.js';
 import type { Catalog } from '../lib/catalog.js';
+import type { UserThemesStatus } from '../lib/extensions.js';
 import type { Mode } from '../lib/scheme.js';
 import { LIBADWAITA_ENABLED_KEY, settingsKey } from '../lib/targets.js';
 import type { PrefsStatus } from '../ui/types.js';
@@ -53,7 +53,7 @@ export class FakeStatus implements PrefsStatus {
   }
 
   enableUserThemes(): void {
-    this.update({ userThemes: { ...this.env.userThemes, enabled: true } });
+    this.update({ userThemes: { ...this.env.userThemes, enabled: true, state: 'active' } });
     this.notify('Fake: User Themes enabled');
   }
 

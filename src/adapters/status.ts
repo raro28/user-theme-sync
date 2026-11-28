@@ -1,11 +1,14 @@
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
+import { extensionRunState, type ExtensionRunState, type UserThemesStatus } from '../lib/extensions.js';
 import type { LinkPlan } from '../lib/libadwaita.js';
 import type { Mode } from '../lib/scheme.js';
-import { COLOR_SCHEME_KEY, DISABLED_EXTENSIONS_KEY, ENABLED_EXTENSIONS_KEY, INTERFACE_SCHEMA, SHELL_SCHEMA } from '../lib/targets.js';
+import {
+  COLOR_SCHEME_KEY, DISABLED_EXTENSIONS_KEY, ENABLED_EXTENSIONS_KEY, INTERFACE_SCHEMA, SHELL_SCHEMA, USER_THEME_UUID,
+} from '../lib/targets.js';
 import { gtk4ConfigDir, libadwaitaStatePath } from './env.js';
 import { libadwaitaStatus } from './libadwaita.js';
-import { currentMode, userThemesStatus, type UserThemesStatus } from './settings.js';
+import { currentMode, userThemesStatus } from './settings.js';
 import { SignalConnections } from './signals.js';
 
 /**
@@ -13,6 +16,25 @@ import { SignalConnections } from './signals.js';
  * link sync has run, and after the last file event in a watched dir.
  */
 const SETTLE_MS = 300;
+
+const SHELL_BUS_NAME = 'org.gnome.Shell';
+const SHELL_PATH = '/org/gnome/Shell';
+const SHELL_EXTENSIONS_IFACE = 'org.gnome.Shell.Extensions';
+const DBUS_TIMEOUT_MS = 1000;
+
+/** User Themes' state from the shell's GetExtensionInfo (read-only); 'unknown' when the call fails. */
+function userThemesRunState(bus: Gio.DBusConnection | null): ExtensionRunState {
+  if (!bus) return 'unknown';
+  try {
+    const reply = bus.call_sync(SHELL_BUS_NAME, SHELL_PATH, SHELL_EXTENSIONS_IFACE, 'GetExtensionInfo',
+      new GLib.Variant('(s)', [USER_THEME_UUID]), new GLib.VariantType('(a{sv})'), Gio.DBusCallFlags.NO_AUTO_START,
+      DBUS_TIMEOUT_MS, null);
+    const [info] = reply.recursiveUnpack() as [Record<string, unknown>];
+    return extensionRunState(typeof info.state === 'number' ? info.state : null);
+  } catch {
+    return 'unknown';
+  }
+}
 
 /** Environment state the prefs page presents. */
 export interface StatusSnapshot {
@@ -25,9 +47,11 @@ export interface StatusSnapshot {
 
 /**
  * Status for the prefs process, kept current: re-queried at once on color-scheme and
- * enabled-/disabled-extensions changes, and SETTLE_MS after a change of `settings` or
+ * enabled-/disabled-extensions changes and on the shell's ExtensionStateChanged for User Themes,
+ * and SETTLE_MS after a change of `settings` or
  * color-scheme or the last file event in the gtk-4.0 config dir or the link record's dir.
- * `destroy()` disconnects everything, cancels the file monitors and drops the subscribers.
+ * `destroy()` disconnects everything, cancels the file monitors, unsubscribes from D-Bus and
+ * drops the subscribers.
  */
 export class LiveStatus {
   private readonly signals = new SignalConnections();
@@ -35,11 +59,15 @@ export class LiveStatus {
   private readonly shell = new Gio.Settings({ schema_id: SHELL_SCHEMA });
   private readonly listeners: (() => void)[] = [];
   private readonly monitors: Gio.FileMonitor[] = [];
+  private readonly bus = sessionBus();
+  private stateSubscription = 0;
   private current: StatusSnapshot;
   private timer = 0;
 
   constructor(private readonly settings: Gio.Settings) {
     this.current = this.query();
+    this.stateSubscription = this.bus?.signal_subscribe(SHELL_BUS_NAME, SHELL_EXTENSIONS_IFACE, 'ExtensionStateChanged',
+      SHELL_PATH, USER_THEME_UUID, Gio.DBusSignalFlags.NONE, () => this.refresh()) ?? 0;
     this.signals.add(settings, settings.connect('changed', () => this.refreshSoon()));
     this.signals.add(this.iface, this.iface.connect(`changed::${COLOR_SCHEME_KEY}`, () => {
       this.refresh();
@@ -62,6 +90,8 @@ export class LiveStatus {
   destroy(): void {
     this.signals.disconnectAll();
     for (const monitor of this.monitors.splice(0)) monitor.cancel();
+    if (this.stateSubscription) this.bus?.signal_unsubscribe(this.stateSubscription);
+    this.stateSubscription = 0;
     if (this.timer) GLib.source_remove(this.timer);
     this.timer = 0;
     this.listeners.length = 0;
@@ -79,7 +109,11 @@ export class LiveStatus {
   }
 
   private query(): StatusSnapshot {
-    return { mode: currentMode(this.iface), userThemes: userThemesStatus(), libadwaita: libadwaitaStatus(this.settings) };
+    return {
+      mode: currentMode(this.iface),
+      userThemes: { ...userThemesStatus(), state: userThemesRunState(this.bus) },
+      libadwaita: libadwaitaStatus(this.settings),
+    };
   }
 
   private refresh(): void {
@@ -94,5 +128,13 @@ export class LiveStatus {
       this.refresh();
       return GLib.SOURCE_REMOVE;
     });
+  }
+}
+
+function sessionBus(): Gio.DBusConnection | null {
+  try {
+    return Gio.bus_get_sync(Gio.BusType.SESSION, null);
+  } catch {
+    return null;
   }
 }

@@ -2,6 +2,7 @@ import Adw from 'gi://Adw';
 import type Gio from 'gi://Gio';
 import type { SignalConnections } from '../adapters/signals.js';
 import type { Catalog } from '../lib/catalog.js';
+import { userThemesBannerKind, type UserThemesBannerKind } from '../lib/extensions.js';
 import { settingsKey } from '../lib/targets.js';
 import { libadwaitaGroup } from './libadwaita.js';
 import { ModeView } from './modeView.js';
@@ -37,17 +38,22 @@ export function buildPage(
   return page;
 }
 
-/** Shown while the shell target is on and User Themes is not installed and enabled. */
+const BANNER_TITLE: Record<Exclude<UserThemesBannerKind, 'hidden'>, string> = {
+  'not-installed': 'Shell themes need the User Themes extension, which is not installed',
+  failed: 'User Themes failed to load',
+  disabled: 'Shell themes need the User Themes extension',
+  'not-running': 'User Themes is enabled but not running',
+};
+
+/** Shown while the shell target is on and User Themes is not ACTIVE (`userThemesBannerKind`). */
 function userThemesBanner(settings: Gio.Settings, status: PrefsStatus, signals: SignalConnections): Adw.Banner {
   const key = settingsKey('shell', 'enabled');
   const banner = new Adw.Banner();
   const sync = () => {
-    const { installed, enabled } = status.snapshot().userThemes;
-    banner.title = installed
-      ? 'Shell themes need the User Themes extension'
-      : 'Shell themes need the User Themes extension, which is not installed';
-    banner.button_label = installed ? 'Enable' : null;
-    banner.revealed = settings.get_boolean(key) && !(installed && enabled);
+    const kind = userThemesBannerKind(settings.get_boolean(key), status.snapshot().userThemes);
+    if (kind !== 'hidden') banner.title = BANNER_TITLE[kind];
+    banner.button_label = kind === 'disabled' ? 'Enable' : null;
+    banner.revealed = kind !== 'hidden';
   };
   sync();
   signals.add(settings, settings.connect(`changed::${key}`, sync));
