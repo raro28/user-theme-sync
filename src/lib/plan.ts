@@ -7,14 +7,17 @@ export type SettingsSnapshot = Readonly<Record<TargetId, TargetSettings>>;
 
 export interface Write { target: TargetId; schema: string; key: string; value: string }
 
-/** Writes for `mode`: one per enabled target with a non-empty value, restricted to `only` when given. */
+/**
+ * Writes for `mode`: one per enabled target with a value, restricted to `only` when given.
+ * '' is skipped except for targets with `emptyIsValue` (shell: '' = Default).
+ */
 export function planApply(mode: Mode, snapshot: SettingsSnapshot, only: readonly TargetId[] = TARGET_IDS): Write[] {
   const writes: Write[] = [];
   for (const target of TARGET_IDS) {
     if (!only.includes(target)) continue;
     const s = snapshot[target];
     const value = s[mode];
-    if (!s.enabled || value === '') continue;
+    if (!s.enabled || (value === '' && !TARGETS[target].emptyIsValue)) continue;
     writes.push({ target, schema: TARGETS[target].schema, key: TARGETS[target].key, value });
   }
   return writes;

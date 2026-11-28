@@ -15,13 +15,15 @@ export interface TargetSpec {
   /** Schema and key written on apply. */
   schema: string;
   key: string;
+  /** '' is a choice that is written (shell: Default); otherwise '' means unset and is skipped. */
+  emptyIsValue: boolean;
 }
 
 export const TARGETS: Readonly<Record<TargetId, TargetSpec>> = {
-  gtk: { prefix: 'gtk-theme', schema: INTERFACE_SCHEMA, key: 'gtk-theme' },
-  icons: { prefix: 'icon-theme', schema: INTERFACE_SCHEMA, key: 'icon-theme' },
-  cursor: { prefix: 'cursor-theme', schema: INTERFACE_SCHEMA, key: 'cursor-theme' },
-  shell: { prefix: 'shell-theme', schema: USER_THEME_SCHEMA, key: 'name' },
+  gtk: { prefix: 'gtk-theme', schema: INTERFACE_SCHEMA, key: 'gtk-theme', emptyIsValue: false },
+  icons: { prefix: 'icon-theme', schema: INTERFACE_SCHEMA, key: 'icon-theme', emptyIsValue: false },
+  cursor: { prefix: 'cursor-theme', schema: INTERFACE_SCHEMA, key: 'cursor-theme', emptyIsValue: false },
+  shell: { prefix: 'shell-theme', schema: USER_THEME_SCHEMA, key: 'name', emptyIsValue: true },
 };
 
 export type TargetField = 'enabled' | Mode;

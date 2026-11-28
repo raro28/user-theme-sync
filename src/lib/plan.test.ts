@@ -23,6 +23,19 @@ test('planApply light', () => {
   ]);
 });
 
+test('planApply: empty shell value is Default and is written; empty gtk/icons/cursor are skipped', () => {
+  const empty: SettingsSnapshot = {
+    gtk: { enabled: true, light: '', dark: '' },
+    icons: { enabled: true, light: '', dark: '' },
+    cursor: { enabled: true, light: '', dark: '' },
+    shell: { enabled: true, light: '', dark: 'Colloid-Dark' },
+  };
+  assert.deepEqual(planApply('light', empty), [
+    { target: 'shell', schema: 'org.gnome.shell.extensions.user-theme', key: 'name', value: '' },
+  ]);
+  assert.deepEqual(planApply('light', { ...empty, shell: { enabled: false, light: '', dark: '' } }), []);
+});
+
 test('planApply restricted to targets', () => {
   assert.deepEqual(planApply('light', snap, ['icons', 'cursor']).map(w => w.target), ['icons']);
 });
