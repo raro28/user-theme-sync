@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { effectOfKeyChange, planApply, type SettingsSnapshot } from './plan.js';
+import { effectOfKeyChange, planApply, splitDeferred, type SettingsSnapshot } from './plan.js';
 import { parseSettingsKey, settingsKey } from './targets.js';
 
 const snap: SettingsSnapshot = {
@@ -58,4 +58,11 @@ test('effectOfKeyChange', () => {
   assert.deepEqual(effectOfKeyChange('gtk-theme-enabled', 'light'), { targets: ['gtk'], libadwaita: false });
   assert.deepEqual(effectOfKeyChange('libadwaita-enabled', 'dark'), { targets: [], libadwaita: true });
   assert.deepEqual(effectOfKeyChange('unknown', 'dark'), { targets: [], libadwaita: false });
+});
+
+test('splitDeferred: shell held, everything else now', () => {
+  assert.deepEqual(splitDeferred(['gtk', 'icons', 'cursor', 'shell'], false), { now: ['gtk', 'icons', 'cursor', 'shell'], deferred: [] });
+  assert.deepEqual(splitDeferred(['gtk', 'icons', 'cursor', 'shell'], true), { now: ['gtk', 'icons', 'cursor'], deferred: ['shell'] });
+  assert.deepEqual(splitDeferred(['icons'], true), { now: ['icons'], deferred: [] });
+  assert.deepEqual(splitDeferred(['shell'], true), { now: [], deferred: ['shell'] });
 });

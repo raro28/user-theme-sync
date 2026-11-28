@@ -41,3 +41,19 @@ export function effectOfKeyChange(key: string, mode: Mode): KeyChangeEffect {
   if (!parsed || (parsed.field !== 'enabled' && parsed.field !== mode)) return { targets: [], libadwaita: false };
   return { targets: [parsed.target], libadwaita: parsed.target === 'gtk' && parsed.field === mode };
 }
+
+/**
+ * Targets held back while their consumer is not running: User Themes is disabled on the lock
+ * screen and re-enabled asynchronously after unlock; a `name` write in between makes its stale
+ * `changed::name` handler throw.
+ */
+export const DEFERRABLE_TARGETS: readonly TargetId[] = ['shell'];
+
+/** Splits `targets` into those written now and, when `hold`, the deferred DEFERRABLE_TARGETS. */
+export function splitDeferred(targets: readonly TargetId[], hold: boolean): { now: TargetId[]; deferred: TargetId[] } {
+  if (!hold) return { now: [...targets], deferred: [] };
+  return {
+    now: targets.filter(t => !DEFERRABLE_TARGETS.includes(t)),
+    deferred: targets.filter(t => DEFERRABLE_TARGETS.includes(t)),
+  };
+}
