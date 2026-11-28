@@ -13,8 +13,10 @@ const MONITORS = [
  * The wallpaper editor for the mode `view` presents. Swapping in Mural's WallpaperEditor
  * (`show-mode-toggle=false`) replaces this function's body with:
  *   const editor = new WallpaperEditor({ show_mode_toggle: false });
- *   view.bind_property('mode', editor, 'mode', GObject.BindingFlags.SYNC_CREATE);
+ *   view.watch((mode) => { editor.mode = mode; });
  *   return editor;
+ * `watch()` rather than `bind_property` (see ModeView's lifetime note); if the editor can change
+ * the mode itself, its handler that sets `view.mode` must be connected on the editor.
  */
 function wallpaperEditor(view: ModeView): Gtk.Widget {
   const content = new Gtk.Box({ orientation: Gtk.Orientation.VERTICAL, spacing: 12, margin_bottom: 12 });

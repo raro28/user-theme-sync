@@ -1,6 +1,5 @@
 import Adw from 'gi://Adw';
 import Gio from 'gi://Gio';
-import GObject from 'gi://GObject';
 import Gtk from 'gi://Gtk?version=4.0';
 import type { SignalConnections } from '../adapters/signals.js';
 import type { Catalog } from '../lib/catalog.js';
@@ -33,7 +32,15 @@ export function modeSwitcherGroup(status: PrefsStatus, view: ModeView): Adw.Pref
   };
   syncBadges();
   status.subscribe(syncBadges);
-  view.bind_property('mode', toggles, 'active-name', GObject.BindingFlags.SYNC_CREATE | GObject.BindingFlags.BIDIRECTIONAL);
+  // No bind_property: a GBinding holds weak refs, so a ModeView held only by bindings is collected
+  // and the toggle stops driving the page. This handler on `toggles` (owned by the page) holds `view`.
+  view.watch((mode) => {
+    if (toggles.active_name !== mode) toggles.active_name = mode;
+  });
+  toggles.connect('notify::active-name', () => {
+    const name = toggles.active_name;
+    if (name === 'light' || name === 'dark') view.mode = name;
+  });
   group.add(toggles);
   return group;
 }

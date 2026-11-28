@@ -2,8 +2,12 @@ import GObject from 'gi://GObject';
 import type { Mode } from '../lib/scheme.js';
 
 /**
- * The mode the page is editing, set by the Light/Dark toggle. `mode` is a GObject property:
- * widgets that depend on it either `bind_property('mode', ...)` it or `watch()` it.
+ * The mode the page is editing, set by the Light/Dark toggle. `mode` is a GObject property;
+ * widgets that depend on it `watch()` it. Lifetime: only JS references keep a ModeView alive
+ * (nothing in GTK owns it, and a GBinding holds weak refs), so a ModeView referenced only by
+ * `bind_property` bindings is collected and stops notifying. The toggle group's
+ * `notify::active-name` handler (`modeSwitcherGroup`) holds it for the page's lifetime; anything
+ * else that drives it must hold it the same way.
  */
 export const ModeView = GObject.registerClass(
   {
