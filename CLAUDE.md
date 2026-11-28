@@ -27,9 +27,11 @@ Status: the extension applies all targets below (verified in a headless gnome-sh
 | — | Wallpaper | not written on a mode flip (see "Relationship to per-monitor-wallpaper and Mural") | — |
 
 When writes happen (`src/runtime/themeSync.ts`, routing in `effectOfKeyChange`,
-`src/lib/plan.ts`): on extension enable and on each `color-scheme` change, every enabled target
-with a non-empty value for the active mode is written; a key already holding the value is not
-rewritten. A change of `<t>-enabled` or `<t>-<active mode>` re-applies target `t` at once;
+`src/lib/plan.ts`): on extension enable and on each `color-scheme` change, every enabled target's
+value for the active mode is written; a key already holding the value is not rewritten. An empty
+value is skipped for `gtk`, `icons`, `cursor` (unset) and written for `shell`, where `''` is the
+`Default` choice (`TargetSpec.emptyIsValue`; User Themes' `_changeTheme()` sets
+`Main.setThemeStylesheet(null)` for an empty name). A change of `<t>-enabled` or `<t>-<active mode>` re-applies target `t` at once;
 `<t>-<inactive mode>` writes nothing. `gtk-theme-<active mode>` and `libadwaita-enabled` re-sync
 the libadwaita links. Nothing else is written, so a hand-set `gtk-theme` stays until the next
 trigger. Extension disable writes nothing and leaves the links in place.
@@ -67,7 +69,8 @@ The GUI connects to the backend and holds no logic.
 - `src/lib/` — pure logic. No `gi://` or `resource://` imports. Unit-tested
   (`*.test.ts`, `node --test`). `scheme.ts` (mode), `targets.ts` (key mapping), `plan.ts`
   (`planApply`, `effectOfKeyChange`), `catalog.ts` (theme classification, `buildCatalog`),
-  `libadwaita.ts` (`planLinks`, ownership check), `paths.ts` (search paths, path normalization).
+  `libadwaita.ts` (`planLinks` over the link record, record parse/serialize), `paths.ts` (search
+  paths, path normalization).
 - `src/adapters/` — thin Gio/GLib wrappers around `src/lib/`, shared by the shell and prefs
   processes: Gio/GLib/GObject imports only. `fs.ts`, `env.ts` (GLib dirs), `catalog.ts`
   (`loadCatalog`), `settings.ts` (`readSnapshot`, `currentMode`, `applyWrites`, `lookupSchema`,
@@ -90,10 +93,14 @@ esbuild bundles `src/extension.ts` and `src/prefs.ts` separately (ESM) with `gi:
 `GObject.registerClass` subclasses otherwise compile to field definitions that shadow GObject
 properties under gjs.
 
-ESLint (`no-restricted-imports`, `eslint.config.js`) enforces the layering: `src/lib/**` imports
-no `gi://*` or `resource://*`; `src/adapters/**` imports only `gi://Gio`, `gi://GLib`,
-`gi://GObject` and no `resource://*`; `gi://Gtk`, `gi://Gdk`, `gi://Adw` are allowed only in
-`src/ui/**`, `src/prefs.ts`, `src/dev/**`.
+ESLint (`eslint.config.js`) enforces the layering with `no-restricted-imports`: `src/lib/**`
+imports no `gi://*` or `resource://*`; `src/adapters/**` imports only `gi://Gio`, `gi://GLib`,
+`gi://GObject` (with or without `?version=`) and no `resource://*`; `gi://Gtk`, `gi://Gdk`,
+`gi://Adw` are allowed only in `src/ui/**`, `src/prefs.ts`, `src/dev/**`; `src/ui/**` imports no
+`resource://*`; `src/extension.ts`, `src/runtime/**`, `src/adapters/**` import nothing from
+`src/ui/`. `no-restricted-syntax` rejects a dynamic `import('gi://Gtk|Gdk|Adw…')` outside
+`src/ui/**`, `src/prefs.ts`, `src/dev/**`. Flat config replaces a rule's options per file instead
+of merging them, so each block lists every restriction for its files.
 
 `tsconfig.json` includes `@girs/gjs/dom` for the GJS `console` and `TextDecoder` globals.
 
@@ -110,12 +117,13 @@ the value written). Search paths, highest priority first (`src/lib/paths.ts`): t
 |---|---|---|
 | `gtk` | `gtk-3.0/gtk.css` (`libadwaita: true` when some root has `<id>/gtk-4.0/gtk.css`) | built-ins `Adwaita`, `HighContrast` |
 | `shell` | `gnome-shell/gnome-shell.css` | `{ id: '', name: 'Default' }`, listed first |
-| `icons` | `index.theme` with a non-empty `[Icon Theme] Directories`/`ScaledDirectories` | — |
+| `icons` | `index.theme` with a non-empty `[Icon Theme] Directories`/`ScaledDirectories` | `hicolor` excluded |
 | `cursor` | `cursors/` | — |
 
 `gtk-3.0/gtk.css` (rather than `gtk-3.0/`) excludes `/usr/share/themes/{Default,Emacs}`, which
 `gtk3` ships with only `gtk-3.0/gtk-keys.css`. The icon rule excludes `/usr/share/icons/default`
-(`Inherits=` only) and cursor-only themes. `Hidden=true` is ignored: `/usr/share/icons/Adwaita`
+(`Inherits=` only) and cursor-only themes. `hicolor` qualifies but is not listed
+(`EXCLUDED_ICON_THEMES`): it is the fallback theme icon themes inherit. `Hidden=true` is ignored: `/usr/share/icons/Adwaita`
 sets it. `name` is the unlocalized `Name` from `index.theme` (`[Icon Theme]`, else
 `[Desktop Entry]`, else `[X-GNOME-Metatheme]`), else the id. Lists are sorted by name
 (case-insensitive), then id.
@@ -123,20 +131,33 @@ sets it. `name` is the unlocalized `Name` from `index.theme` (`[Icon Theme]`, el
 ## libadwaita override
 
 Opt-in (`libadwaita-enabled`, default `false`). Theme: `gtk-theme-<active mode>`, independent of
-`gtk-theme-enabled`. The source is the first theme root holding `<theme>/gtk-4.0/gtk.css`; each of
-`gtk.css`, `gtk-dark.css`, `assets` that exists there is symlinked (absolute target) from
-`$XDG_CONFIG_HOME/gtk-4.0/`.
+`gtk-theme-enabled`. The source is the first theme root holding `<theme>/gtk-4.0/gtk.css`; every
+top-level entry there except `gtk-dark.css` (`linkableEntries`; GTK4 does not load it, see below)
+is symlinked (absolute target) from `$XDG_CONFIG_HOME/gtk-4.0/`, e.g. `gtk.css`, `assets`,
+`windows-assets`, `thumbnail.png` for WhiteSur. A WhiteSur-like theme with only `gtk.css` and
+`assets` linked made a libadwaita window with a header bar log 6 `Gtk-CRITICAL
+gtk_css_section_get_bytes: assertion 'section != NULL'` (its `-gtk-scaled(url("windows-assets/…"))`
+title buttons); with the full set linked, 0.
 
-Ownership (`isManagedLink`, `src/lib/libadwaita.ts`): an entry is ours only if it is a symlink
-resolving to `<theme root>/<any theme>/gtk-4.0/<same entry name>`. Only ours are replaced or
-removed. `planLinks` status:
+Ownership is by record. `$XDG_STATE_HOME/user-theme-sync/libadwaita-links.json`
+(`GLib.get_user_state_dir()`, `libadwaitaStatePath()`) maps entry name → absolute target this
+extension wrote. An entry is ours only if it is recorded and its `readlink` still equals the
+recorded target; anything else is foreign and is never removed or replaced, whatever it points at.
+A recorded entry that no longer matches is dropped from the record. With the override disabled and
+an empty record, `syncLibadwaita` reads the state file and does nothing else. Each remove/replace
+re-checks `lstat` + `readlink` right before acting (skipped and logged if changed). A relink
+creates the symlink at a temp name in the same dir and renames it over the old link
+(`Gio.File.move`, `OVERWRITE | NOFOLLOW_SYMLINKS`; verified: the temp's inode becomes the link's,
+and a symlink to a directory is replaced, not followed). The state file is rewritten (GLib
+`file_set_contents`) only when it changes, to what was actually done, and deleted when empty.
+`planLinks` (`src/lib/libadwaita.ts`) takes the record and returns the new one. Status:
 
-- `disabled` — `libadwaita-enabled` false: our links are removed.
-- `unsupported` — enabled, theme empty or without `gtk-4.0/gtk.css`: our links are removed.
-- `conflict` — a regular file, directory or foreign symlink occupies an entry the theme provides:
-  nothing is linked, our other links are removed, the occupant is untouched, the shell logs a
-  warning. Prefs reads the same status via `libadwaitaStatus(settings)` or
-  `inspectLibadwaita(theme, enabled)` (no side effects).
+- `disabled` — `libadwaita-enabled` false: recorded links are removed.
+- `unsupported` — enabled, theme empty or without `gtk-4.0/gtk.css`: recorded links are removed.
+- `conflict` — a foreign entry (file, directory, or unrecorded symlink, including one identical
+  to what would be written) occupies an entry the theme provides: nothing new is linked, recorded
+  links are removed, the occupant is untouched, the shell logs a warning. Prefs reads the same
+  status via `libadwaitaStatus(settings)` or `inspectLibadwaita(theme, enabled)` (no side effects).
 - `linked` — links match the theme.
 
 Live reload, verified on this host (GTK 4.24.2, libadwaita 1.10.0) in the headless session with a
@@ -231,6 +252,14 @@ that command exits 2 for a UUID the running shell has not loaded, so a first ins
 enabled by the script: log out and back in once, then run
 `gnome-extensions enable user-theme-sync@ekthor`.
 
+`metadata.json` sets `"session-modes": ["user", "unlock-dialog"]`. Justification: the extension
+draws no UI; on the lock screen it only keeps its gsettings watchers. With `["user"]` alone the
+shell disables it on lock and enables it on unlock, and enable re-applies every target,
+overwriting hand-set values. Verified headless (lock via `org.gnome.ScreenSaver.Lock`, unlock via
+`SetActive false`, `GetActive` confirmed both): with `unlock-dialog` the state stayed `ACTIVE`
+while locked, a `color-scheme` flip while locked was applied, and unlock wrote nothing; with
+`["user"]` the state was `INACTIVE` while locked and unlock rewrote a hand-set `icon-theme`.
+
 Nested testing: `gnome-shell --devkit` is listed in `gnome-shell --help` on this host and
 `mutter-devkit` 51.1 is installed (`rpm -q mutter-devkit`; `/usr/libexec/mutter-devkit`).
 Unverified: no devkit session has been run for this repo.
@@ -255,7 +284,20 @@ value, with a target disabled, with a hand-set `gtk-theme`, for a theme without 
 regular-file and a foreign-symlink `gtk.css` conflict and its clearing, for
 `libadwaita-enabled` off/on beside a foreign `gtk-dark.css`, and across extension
 disable/enable. User Themes logged `loading user theme: <fake theme>/gnome-shell/gnome-shell.css`
-on each shell-target write. Schema-absent path (plain `gjs`, `GSETTINGS_BACKEND=memory`,
+on each shell-target write.
+
+Link ownership, link set, `Default` shell (51 checks, 0 failed): user-made links (`gtk.css`
+absolute, `assets` relative, `gtk-dark.css` into another theme) with all settings at defaults
+were untouched (names, inodes, mtimes) across enable, three `color-scheme` flips and extension
+disable/enable, and no state file was created; with the override then enabled, for a different
+theme and for the theme the user's links point at, the status was `conflict` and the links stayed;
+a WhiteSur-like fake theme linked every entry but `gtk-dark.css` and recorded them, a header-bar
+app logged 0 `gtk_css_section_get_bytes` criticals (6 with only `gtk.css` + `assets`); a theme
+switch replaced `gtk.css`, removed the rest, left no temp file and updated the record; a user's
+replacement of a recorded link was left alone and dropped from the record; `shell-theme-dark ''`
+wrote `name ''` in dark; `hicolor` was absent from the icon list. The same pre-existing-links
+probe against `/usr/share/themes/WhiteSur-Light-blue` logged `not ours, left untouched: assets,
+gtk.css` and left the links. Schema-absent path (plain `gjs`, `GSETTINGS_BACKEND=memory`,
 `GSETTINGS_SCHEMA_DIR` without the user-theme schema): `userThemesStatus()` =
 `{installed:false}` and the shell write returns `no-schema`; with the schema compiled only in
 `$XDG_DATA_HOME/gnome-shell/extensions/<uuid>/schemas` it is found and written.
