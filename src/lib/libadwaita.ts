@@ -1,7 +1,10 @@
 import { joinPath } from './paths.js';
 
-/** Entries of a theme's gtk-4.0/ dir that are not linked: GTK4 does not load a user gtk-dark.css. */
-export const UNLINKED_ENTRIES: readonly string[] = ['gtk-dark.css'];
+/**
+ * Entries of a theme's gtk-4.0/ dir that are never linked: GTK4 does not load a user
+ * gtk-dark.css; settings.ini, bookmarks, servers are user GTK config files, not theme files.
+ */
+export const UNLINKED_ENTRIES: readonly string[] = ['bookmarks', 'gtk-dark.css', 'servers', 'settings.ini'];
 
 /** Entry name in $XDG_CONFIG_HOME/gtk-4.0 -> absolute target this extension wrote there. */
 export type LinkRecord = Readonly<Record<string, string>>;
@@ -52,7 +55,7 @@ function isEntryName(name: string): boolean {
   return name !== '' && name !== '.' && name !== '..' && !name.includes('/') && !name.includes('\0');
 }
 
-/** Entries of a theme's gtk-4.0/ dir that get linked, sorted. */
+/** Entries of a theme's gtk-4.0/ dir that get linked (all but UNLINKED_ENTRIES), sorted. */
 export function linkableEntries(names: readonly string[]): string[] {
   return names.filter(n => isEntryName(n) && !UNLINKED_ENTRIES.includes(n)).sort();
 }

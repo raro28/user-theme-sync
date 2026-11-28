@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  entriesToInspect, linkableEntries, parseLinkRecord, planLinks, serializeLinkRecord,
+  UNLINKED_ENTRIES, entriesToInspect, linkableEntries, parseLinkRecord, planLinks, serializeLinkRecord,
   type ExistingEntry, type LinkPlanInput, type LinkRecord,
 } from './libadwaita.js';
 
@@ -20,9 +20,11 @@ const input = (over: Partial<LinkPlanInput>): LinkPlanInput => ({
   enabled: true, configDir: CFG, source: null, record: {}, existing: {}, ...over,
 });
 
-test('linkableEntries: all top-level entries except gtk-dark.css, sorted', () => {
+test('linkableEntries: all top-level entries except the denylist, sorted', () => {
   assert.deepEqual(linkableEntries(['gtk.css', 'windows-assets', 'gtk-dark.css', 'assets', 'thumbnail.png']),
     ['assets', 'gtk.css', 'thumbnail.png', 'windows-assets']);
+  assert.deepEqual(linkableEntries(['settings.ini', 'bookmarks', 'servers', 'gtk-dark.css', 'gtk.css']), ['gtk.css']);
+  assert.deepEqual([...UNLINKED_ENTRIES].sort(), ['bookmarks', 'gtk-dark.css', 'servers', 'settings.ini']);
   assert.deepEqual(linkableEntries(['', '.', '..', 'a/b', 'gtk.css']), ['gtk.css']);
 });
 
@@ -127,6 +129,13 @@ test('conflict: a foreign entry blocks all new links; recorded links are removed
     status: 'conflict', conflicts: ['windows-assets'], record: {},
     ops: [{ op: 'remove', name: 'gtk.css', path: `${CFG}/gtk.css`, expect: `${B}/gtk.css` }],
   });
+});
+
+test('user GTK config files in gtk-4.0 are not conflicts (never linked)', () => {
+  const existing = { 'gtk.css': absent, 'settings.ini': other, bookmarks: other, servers: other };
+  const plan = planLinks(input({ source: { dir: A, entries: ['gtk.css', 'settings.ini', 'bookmarks', 'servers'] }, existing }));
+  assert.equal(plan.status, 'linked');
+  assert.deepEqual(plan.ops.map(o => o.name), ['gtk.css']);
 });
 
 test('foreign gtk-dark.css is not a conflict (never linked)', () => {
