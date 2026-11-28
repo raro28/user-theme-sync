@@ -1,13 +1,13 @@
 import type Gio from 'gi://Gio';
 import {
-  entriesToInspect, parseLinkRecord, planLinks, serializeLinkRecord,
-  type ExistingEntry, type LinkPlan, type LinkRecord, type LinkSource,
+  entriesToInspect, opStillValid, parseLinkRecord, planLinks, serializeLinkRecord, settledRecord,
+  type ExistingEntry, type LinkPlan, type LinkRecord, type LinkSource, type OpOutcome,
 } from '../lib/libadwaita.js';
 import { joinPath } from '../lib/paths.js';
 import { LIBADWAITA_ENABLED_KEY, settingsKey } from '../lib/targets.js';
 import { currentThemeRoots, gtk4ConfigDir, libadwaitaStatePath } from './env.js';
 import {
-  exists, inspectEntry, isSymlinkTo, listNames, makeDirs, makeSymlink, readText, removeIfExists, removePath,
+  exists, inspectEntry, listNames, makeDirs, makeSymlink, readText, removeIfExists, removePath,
   replaceSymlink, writeText,
 } from './fs.js';
 import { currentMode } from './settings.js';
@@ -40,46 +40,39 @@ export function inspectLibadwaita(theme: string, enabled: boolean): LinkPlan {
   return plan(theme, enabled, readRecord());
 }
 
-/** `skipped`: paths of remove/replace ops not run because the entry changed after planning. */
-export interface LinkSyncResult extends LinkPlan { skipped: string[] }
+/** `outcomes`: one per op, same order. */
+export interface LinkSyncResult extends LinkPlan { outcomes: OpOutcome[] }
 
 /**
- * Plans and executes. Each remove/replace re-checks that the entry still holds the recorded
- * target. The state file is rewritten (only when changed) to what was actually done, also when
- * an op throws; the first failing op's error is rethrown.
+ * Plans and executes. Each op re-checks its entry right before acting (opStillValid). The state
+ * file is rewritten (only when changed) to what was actually done, also when an op throws; the
+ * first failing op's error is rethrown.
  */
 export function syncLibadwaita(theme: string, enabled: boolean): LinkSyncResult {
   const before = readRecord();
   const p = plan(theme, enabled, before);
-  const touched = new Set(p.ops.map(o => o.name));
-  const record: Record<string, string> = Object.fromEntries(
-    Object.entries(before).filter(([n]) => Object.hasOwn(p.record, n) || touched.has(n)));
-  const skipped: string[] = [];
+  const outcomes: OpOutcome[] = p.ops.map(() => 'not-run');
   try {
     if (p.ops.some(o => o.op === 'link')) makeDirs(gtk4ConfigDir());
-    for (const op of p.ops) {
-      if (op.op === 'link') {
-        makeSymlink(op.path, op.target);
-        record[op.name] = op.target;
-      } else if (!isSymlinkTo(op.path, op.expect)) {
-        delete record[op.name];
-        skipped.push(op.path);
-      } else if (op.op === 'remove') {
-        removePath(op.path);
-        delete record[op.name];
-      } else {
-        replaceSymlink(op.path, op.target);
-        record[op.name] = op.target;
+    p.ops.forEach((op, i) => {
+      outcomes[i] = 'failed';
+      if (!opStillValid(op, inspectEntry(op.path))) outcomes[i] = 'skipped';
+      else {
+        if (op.op === 'link') makeSymlink(op.path, op.target);
+        else if (op.op === 'remove') removePath(op.path);
+        else replaceSymlink(op.path, op.target);
+        outcomes[i] = 'done';
       }
-    }
+    });
   } finally {
+    const record = settledRecord(p, outcomes);
     const text = serializeLinkRecord(record);
     if (text !== serializeLinkRecord(before)) {
       if (Object.keys(record).length === 0) removeIfExists(libadwaitaStatePath());
       else writeText(libadwaitaStatePath(), text);
     }
   }
-  return { ...p, skipped };
+  return { ...p, outcomes };
 }
 
 /** inspectLibadwaita for the active mode's `gtk-theme-<mode>` and `libadwaita-enabled` in `settings`. */

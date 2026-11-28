@@ -73,12 +73,6 @@ export function listNames(dir: string): string[] {
   return names;
 }
 
-/** True when `path` is a symlink whose stored target is exactly `target`. */
-export function isSymlinkTo(path: string, target: string): boolean {
-  const x = inspectEntry(path);
-  return x.kind === 'symlink' && x.target === target;
-}
-
 /**
  * Atomically points the symlink at `path` to `target`: a symlink made at a temp name in the
  * same dir is renamed over `path` (rename(2); an existing symlink is replaced, not followed).

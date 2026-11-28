@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  UNLINKED_ENTRIES, entriesToInspect, linkableEntries, parseLinkRecord, planLinks, serializeLinkRecord,
+  UNLINKED_ENTRIES, entriesToInspect, linkableEntries, opStillValid, parseLinkRecord, planLinks, serializeLinkRecord, settledRecord,
   type ExistingEntry, type LinkPlanInput, type LinkRecord,
 } from './libadwaita.js';
 
@@ -154,4 +154,40 @@ test('name missing from existing counts as foreign', () => {
 test('prototype-named entries are handled as plain names', () => {
   const plan = planLinks(input({ source: { dir: A, entries: ['gtk.css', 'constructor'] }, existing: { 'gtk.css': absent } }));
   assert.deepEqual(plan.conflicts, ['constructor']);
+});
+
+test('opStillValid: link needs absent; remove/replace need the expected target', () => {
+  const ln = { op: 'link', name: 'gtk.css', path: `${CFG}/gtk.css`, target: `${A}/gtk.css` } as const;
+  const rm = { op: 'remove', name: 'gtk.css', path: `${CFG}/gtk.css`, expect: `${A}/gtk.css` } as const;
+  const rp = { op: 'replace', name: 'gtk.css', path: `${CFG}/gtk.css`, target: `${B}/gtk.css`, expect: `${A}/gtk.css` } as const;
+  assert.equal(opStillValid(ln, absent), true);
+  assert.equal(opStillValid(ln, link(`${A}/gtk.css`)), false);
+  assert.equal(opStillValid(ln, other), false);
+  for (const op of [rm, rp]) {
+    assert.equal(opStillValid(op, link(`${A}/gtk.css`)), true);
+    assert.equal(opStillValid(op, link('/home/x/mine.css')), false);
+    assert.equal(opStillValid(op, other), false);
+    assert.equal(opStillValid(op, absent), false);
+  }
+});
+
+test('settledRecord: all done = plan.record', () => {
+  const plan = planLinks(input({ source: { dir: B, entries: ['gtk.css', 'extra'] }, record: recA, existing: { ...linkedA, extra: absent } }));
+  assert.deepEqual(settledRecord(plan, plan.ops.map(() => 'done')), plan.record);
+});
+
+test('settledRecord: per-op outcome', () => {
+  const plan = planLinks(input({ source: { dir: B, entries: ['gtk.css', 'new'] }, record: recA, existing: { ...linkedA, new: absent } }));
+  // ops: remove assets, remove windows-assets, replace gtk.css, link new
+  assert.deepEqual(plan.ops.map(o => `${o.op} ${o.name}`), ['remove assets', 'remove windows-assets', 'replace gtk.css', 'link new']);
+  assert.deepEqual(settledRecord(plan, ['done', 'skipped', 'skipped', 'skipped']), {});
+  assert.deepEqual(settledRecord(plan, ['failed']), recA);
+  assert.deepEqual(settledRecord(plan, ['done', 'done', 'failed']), { 'gtk.css': `${A}/gtk.css` });
+  assert.deepEqual(settledRecord(plan, ['done', 'done', 'done', 'failed']), { 'gtk.css': `${B}/gtk.css` });
+});
+
+test('settledRecord: untouched owned entries stay recorded', () => {
+  const plan = planLinks(input({ source: { dir: A, entries: ['gtk.css', 'assets'] }, record: { 'gtk.css': `${A}/gtk.css` }, existing: { 'gtk.css': link(`${A}/gtk.css`), assets: absent } }));
+  assert.deepEqual(settledRecord(plan, ['not-run']), { 'gtk.css': `${A}/gtk.css` });
+  assert.deepEqual(settledRecord(plan, ['done']), { 'gtk.css': `${A}/gtk.css`, assets: `${A}/assets` });
 });

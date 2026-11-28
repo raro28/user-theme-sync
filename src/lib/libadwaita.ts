@@ -114,3 +114,27 @@ export function planLinks(input: LinkPlanInput): LinkPlan {
   }
   return { status: 'linked', ops, conflicts: [], record: want };
 }
+
+/** Re-check right before an op: a link needs the entry absent; remove/replace need it to still hold `expect`. */
+export function opStillValid(op: LinkOp, now: ExistingEntry): boolean {
+  if (op.op === 'link') return now.kind === 'absent';
+  return now.kind === 'symlink' && now.target === op.expect;
+}
+
+/** done: ran. skipped: opStillValid was false. failed: threw. not-run: an earlier op threw. */
+export type OpOutcome = 'done' | 'skipped' | 'failed' | 'not-run';
+
+/**
+ * Record after running `plan.ops` with `outcomes` (same order). Untouched entries of `plan.record`
+ * are kept; an op's entry is recorded only where it still holds our target.
+ */
+export function settledRecord(plan: Pick<LinkPlan, 'ops' | 'record'>, outcomes: readonly OpOutcome[]): LinkRecord {
+  const record: Record<string, string> = { ...plan.record };
+  plan.ops.forEach((op, i) => {
+    const o = outcomes[i] ?? 'not-run';
+    delete record[op.name];
+    if (o === 'done' && op.op !== 'remove') record[op.name] = op.target;
+    else if ((o === 'failed' || o === 'not-run') && op.op !== 'link') record[op.name] = op.expect;
+  });
+  return record;
+}
