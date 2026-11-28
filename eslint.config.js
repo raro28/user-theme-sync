@@ -44,15 +44,15 @@ export default tseslint.config(
     },
   },
   {
-    // src/adapters runs in both the shell and the prefs process: Gio/GLib/GObject only, no src/ui,
+    // src/adapters runs in both the shell and the prefs process: Gio/GioUnix/GLib/GObject only, no src/ui,
     // no status.ts (prefs-only).
     files: ['src/adapters/**/*.ts'],
     rules: {
       'no-restricted-imports': ['error', {
         patterns: [
           {
-            group: ['gi://*', '!gi://Gio', '!gi://Gio?*', '!gi://GLib', '!gi://GLib?*', '!gi://GObject', '!gi://GObject?*', 'resource://**'],
-            message: 'src/adapters is shared by the shell and prefs processes: Gio/GLib/GObject only.',
+            group: ['gi://*', '!gi://Gio', '!gi://Gio?*', '!gi://GioUnix', '!gi://GioUnix?*', '!gi://GLib', '!gi://GLib?*', '!gi://GObject', '!gi://GObject?*', 'resource://**'],
+            message: 'src/adapters is shared by the shell and prefs processes: Gio/GioUnix/GLib/GObject only.',
           },
           NO_UI_DIR,
           NO_STATUS,

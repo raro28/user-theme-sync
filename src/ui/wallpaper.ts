@@ -1,49 +1,37 @@
 import Adw from 'gi://Adw';
-import Gtk from 'gi://Gtk?version=4.0';
+import { WallpaperEditor } from 'mural';
 import type { ModeView } from './modeView.js';
 import { MODE_LABEL } from './targets.js';
-
-// Placeholder: Mural's monitor arrangement and picker widget will replace the drawn tiles.
-const MONITORS = [
-  { label: '1', width: 176, height: 99 },
-  { label: '2', width: 128, height: 80 },
-];
+import type { PrefsStatus } from './types.js';
 
 /**
- * The wallpaper editor for the mode `view` presents. Swapping in Mural's WallpaperEditor
- * (`show-mode-toggle=false`) replaces this function's body with:
- *   const editor = new WallpaperEditor({ show_mode_toggle: false });
- *   view.watch((mode) => { editor.mode = mode; });
- *   return editor;
- * `watch()` rather than `bind_property` (see ModeView's lifetime note); if the editor can change
- * the mode itself, its handler that sets `view.mode` must be connected on the editor.
+ * Mural's WallpaperEditor for the mode `view` presents; the page's toggle drives it.
+ * `watch()`, not `bind_property` (see ModeView's lifetime note): the handler on `view` holds the
+ * editor, the row holds the editor's widget.
  */
-function wallpaperEditor(view: ModeView): Gtk.Widget {
-  const content = new Gtk.Box({ orientation: Gtk.Orientation.VERTICAL, spacing: 12, margin_bottom: 12 });
-  const arrangement = new Gtk.Box({ spacing: 10, halign: Gtk.Align.CENTER, css_classes: ['uts-arrangement'] });
-  const tiles = MONITORS.map((m) => {
-    const tile = new Gtk.Box({ valign: Gtk.Align.END, css_classes: ['uts-monitor'] });
-    tile.set_size_request(m.width, m.height);
-    tile.append(new Gtk.Label({ label: m.label, halign: Gtk.Align.START, valign: Gtk.Align.START }));
-    arrangement.append(tile);
-    return tile;
-  });
-  const hint = new Gtk.Label({ css_classes: ['dim-label', 'caption'], wrap: true, justify: Gtk.Justification.CENTER });
-  content.append(arrangement);
-  content.append(hint);
-
+function wallpaperEditor(view: ModeView): Adw.PreferencesRow {
+  const editor = new WallpaperEditor({ mode: view.mode, show_mode_toggle: false, margin_top: 12, margin_bottom: 12 });
   view.watch((mode) => {
-    for (const tile of tiles) tile.css_classes = ['uts-monitor', mode];
-    hint.label = `${MODE_LABEL[mode]} style wallpapers. Mural's arrangement and picker will be embedded here.`;
+    editor.mode = mode;
   });
-  return new Adw.PreferencesRow({ activatable: false, focusable: false, child: content });
+  return new Adw.PreferencesRow({ activatable: false, focusable: false, child: editor });
 }
 
-export function wallpaperGroup(view: ModeView): Adw.PreferencesGroup {
-  const group = new Adw.PreferencesGroup({
-    title: 'Wallpaper',
-    description: 'Per-monitor wallpapers for each style are set in Mural.',
+export function wallpaperGroup(status: PrefsStatus, view: ModeView): Adw.PreferencesGroup {
+  const group = new Adw.PreferencesGroup({ title: 'Wallpaper' });
+  view.watch((mode) => {
+    group.description = `Applied by Per-Monitor Wallpaper while the system style is ${MODE_LABEL[mode].toLowerCase()}.`;
   });
   group.add(wallpaperEditor(view));
+
+  // Only while the Mural app is installed.
+  const open = new Adw.ButtonRow({ title: 'Open Mural', end_icon_name: 'adw-external-link-symbolic' });
+  open.connect('activated', () => status.openMural());
+  const sync = () => {
+    open.visible = status.snapshot().muralInstalled;
+  };
+  sync();
+  status.subscribe(sync);
+  group.add(open);
   return group;
 }

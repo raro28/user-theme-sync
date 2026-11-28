@@ -1,6 +1,7 @@
 import type Adw from 'gi://Adw';
 import { ExtensionPreferences } from 'resource:///org/gnome/Shell/Extensions/js/extensions/prefs.js';
 import { loadCatalog } from './adapters/catalog.js';
+import { launchMural } from './adapters/mural.js';
 import { enableUserThemes } from './adapters/settings.js';
 import { SignalConnections } from './adapters/signals.js';
 import { LiveStatus } from './adapters/status.js';
@@ -17,6 +18,7 @@ export default class UserThemeSyncPreferences extends ExtensionPreferences {
       snapshot: () => live.snapshot(),
       subscribe: (onChange) => live.subscribe(onChange),
       enableUserThemes,
+      openMural: launchMural,
     };
     const signals = new SignalConnections();
     try {
