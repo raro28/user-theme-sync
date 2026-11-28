@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { DEFAULT_SHELL_THEME, type ThemeInfo } from './catalog.js';
-import { DONT_CHANGE, themeChoices } from './choices.js';
+import { DONT_CHANGE, notInstalledName, themeChoices } from './choices.js';
 
 const A: ThemeInfo = { id: 'A', name: 'Theme A', libadwaita: true };
 const B: ThemeInfo = { id: 'B', name: 'Theme B' };
@@ -39,4 +39,22 @@ test('themeChoices: returns copies', () => {
   items[1].name = 'x';
   assert.equal(DONT_CHANGE.name, 'Don’t change');
   assert.equal(A.name, 'Theme A');
+});
+test('themeChoices: current value in the catalog adds nothing', () => {
+  assert.deepEqual(themeChoices('icons', [A, B], 'B'), [DONT_CHANGE, A, B]);
+  assert.deepEqual(themeChoices('shell', [DEFAULT_SHELL_THEME, A], 'A'), [DEFAULT_SHELL_THEME, A]);
+  assert.deepEqual(themeChoices('gtk', [A], ''), [DONT_CHANGE, A]);
+  assert.deepEqual(themeChoices('shell', [DEFAULT_SHELL_THEME, A], ''), [DEFAULT_SHELL_THEME, A]);
+});
+test('themeChoices: current value not in the catalog follows the \'\' item as (not installed)', () => {
+  for (const target of ['gtk', 'icons', 'cursor'] as const)
+    assert.deepEqual(themeChoices(target, [A, B], 'Gone'), [DONT_CHANGE, { id: 'Gone', name: 'Gone (not installed)' }, A, B]);
+  assert.deepEqual(themeChoices('shell', [DEFAULT_SHELL_THEME, A], 'Gone'),
+    [DEFAULT_SHELL_THEME, { id: 'Gone', name: notInstalledName('Gone') }, A]);
+});
+test('themeChoices: every value has exactly one item', () => {
+  for (const current of ['', 'A', 'B', 'Gone']) {
+    const ids = themeChoices('icons', [A, B], current).map(t => t.id);
+    assert.equal(ids.filter(id => id === current).length, 1);
+  }
 });

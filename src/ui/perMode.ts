@@ -6,7 +6,7 @@ import type { Catalog } from '../lib/catalog.js';
 import { themeChoices } from '../lib/choices.js';
 import type { Mode } from '../lib/scheme.js';
 import { settingsKey } from '../lib/targets.js';
-import { bindThemeKey, nameExpression, themeModel } from './bind.js';
+import { bindThemeKey, nameExpression } from './bind.js';
 import type { ModeView } from './modeView.js';
 import { MODE_ICON, MODE_LABEL, MODES, TARGETS } from './targets.js';
 import type { PrefsStatus } from './types.js';
@@ -58,15 +58,14 @@ export function perModeGroups(
       description: `Applied while the system style is ${MODE_LABEL[mode].toLowerCase()}.`,
     });
     for (const t of TARGETS) {
-      const themes = themeChoices(t.id, catalog.list(t.id));
+      const themes = catalog.list(t.id);
       const row = new Adw.ComboRow({
         title: t.title,
         subtitle: t.subtitle,
-        model: themeModel(themes),
         enable_search: themes.length > 8,
         expression: nameExpression(),
       });
-      bindThemeKey(settings, settingsKey(t.id, mode), row, themes, signals);
+      bindThemeKey(settings, settingsKey(t.id, mode), row, (value) => themeChoices(t.id, themes, value), signals);
       const sw = new Gtk.Switch({ valign: Gtk.Align.CENTER, tooltip_text: `Switch ${t.title.toLowerCase()} with the style` });
       settings.bind(settingsKey(t.id, 'enabled'), sw, 'active', Gio.SettingsBindFlags.DEFAULT);
       row.add_suffix(sw);
