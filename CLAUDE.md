@@ -96,7 +96,9 @@ The GUI connects to the backend and holds no logic.
   lands.
 - `src/ui/` — GTK4/libadwaita widgets. Must not import `resource://` modules, so the
   standalone host can load them. Entry: `buildPage(settings, catalog, status, options)`;
-  `Catalog`, `PrefsStatus`, `PageOptions` are in `src/ui/types.ts`. Binding and presentation
+  `Catalog`, `PrefsStatus`, `PageOptions` are in `src/ui/types.ts`, shaped so feat/backend's
+  `loadCatalog()`, `userThemesStatus()`, `libadwaitaStatus(settings)` and
+  `settings.create_action('libadwaita-enabled')` plug in unchanged. Binding and presentation
   only.
 - `src/dev/` — standalone gjs host for `src/ui/` with a fake catalog and fake status
   (development only; not shipped).
@@ -243,15 +245,17 @@ both layout variants of `buildPage(...)` from `src/ui/page.ts` (A: side by side,
 `settings` is a `Gio.Settings` for `org.gnome.shell.extensions.user-theme-sync`, loaded from
 `dist/schemas` (resolved relative to the host file) over `Gio.memory_settings_backend_new()`,
 seeded with sample values; nothing is written to dconf. Catalog and status are fakes
-(`src/dev/fakeCatalog.ts`, `src/dev/fakeStatus.ts`). `libadwaita-enabled` is not in the schema
-yet; the host passes a `Gio.SimpleAction` in its place. The extension need not be installed. A
-window opens on the user's display.
+(`src/dev/fakeCatalog.ts`, `src/dev/fakeStatus.ts`); the fake libadwaita status follows the
+switch, the active mode's Legacy apps theme and the fake user-owned `gtk.css`. The host binds
+`libadwaita-enabled` when the built schema has it, else a stand-in `Gio.SimpleAction`. The
+extension need not be installed. A window opens on the user's display.
 
 In the window: the header-bar A/B toggle switches variant; the menu button flips fake status
-(dark style, User Themes enabled, user-owned `gtk-4.0/gtk.css`). Start-up flags:
+(dark style, User Themes installed / enabled, user-owned `~/.config/gtk-4.0/gtk.css`).
+Start-up flags:
 
 ```bash
-npm run prefs:host -- --variant=b --style=dark --user-themes=off --conflict=on --size=640x1000
+npm run prefs:host -- --variant=b --style=dark --user-themes=on|off|missing --libadwaita=on --conflict=on --size=640x1000
 ```
 
 ## Settings contract
@@ -277,8 +281,9 @@ The schema is looked up in the default schema source, then in
 (`lookupSchema`, `src/adapters/settings.ts`). When it is absent the shell write is skipped and
 logged. `userThemesStatus()` returns `{ installed, enabled }`: `installed` = schema found;
 `enabled` = UUID in `org.gnome.shell enabled-extensions` and not in `disabled-extensions`. The
-prefs page shows a banner with an Enable button while the shell target is on and User Themes is
-not enabled (`PrefsStatus.userThemesEnabled`; WIP: `src/prefs.ts` not wired to it yet).
+prefs page shows a banner while the shell target is on and User Themes is not installed and
+enabled, with an Enable button when it is installed (`PrefsStatus` `userThemes`; WIP:
+`src/prefs.ts` not wired to it yet).
 
 ## Relationship to per-monitor-wallpaper and Mural
 
