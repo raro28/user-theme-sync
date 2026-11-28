@@ -65,13 +65,14 @@ test('buildCatalog: shell starts with Default', () => {
   assert.deepEqual(cat.list('shell').map(t => t.id), ['', 'A', 'B']);
 });
 
-test('buildCatalog: icons exclude cursor-only and Directories-less; cursor = has cursors/', () => {
+test('buildCatalog: icons exclude cursor-only, Directories-less, hicolor; cursor = has cursors/', () => {
   const cat = buildCatalog({
     themes: [],
     icons: [[
       p('Adwaita', ['index.theme', 'cursors'], iconIndex('Adwaita', 'Directories=16x16/apps')),
       p('Bibata', ['index.theme', 'cursors'], '[Icon Theme]\nName=Bibata Modern\n'),
       p('default', ['index.theme'], '[Icon Theme]\nInherits=Adwaita\n'),
+      p('hicolor', ['index.theme'], iconIndex('Hicolor', 'Directories=16x16/apps')),
       p('bare-cursor', ['cursors']),
       p('noindex', []),
     ]],

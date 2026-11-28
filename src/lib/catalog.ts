@@ -20,6 +20,9 @@ export const BUILTIN_GTK_THEMES = ['Adwaita', 'HighContrast'] as const;
 
 export const DEFAULT_SHELL_THEME: ThemeInfo = { id: '', name: 'Default' };
 
+/** Qualifying icon dirs that are not listed: `hicolor` is the fallback theme every icon theme inherits. */
+export const EXCLUDED_ICON_THEMES: readonly string[] = ['hicolor'];
+
 /** Parses a freedesktop key file: group -> key -> value. Comments and blank lines are skipped. */
 export function parseKeyFile(text: string): Map<string, Map<string, string>> {
   const groups = new Map<string, Map<string, string>>();
@@ -119,7 +122,7 @@ export function buildCatalog(input: CatalogInput): Catalog {
     gtk: gtk.sort(byName),
     shell: [DEFAULT_SHELL_THEME,
       ...[...collect(input.themes, c => c.shell).values()].map(p => ({ id: p.id, name: displayName(p) })).sort(byName)],
-    icons: [...collect(input.icons, c => c.icons).values()].map(p => ({ id: p.id, name: displayName(p) })).sort(byName),
+    icons: [...collect(input.icons, c => c.icons).values()].filter(p => !EXCLUDED_ICON_THEMES.includes(p.id)).map(p => ({ id: p.id, name: displayName(p) })).sort(byName),
     cursor: [...collect(input.icons, c => c.cursor).values()].map(p => ({ id: p.id, name: displayName(p) })).sort(byName),
   };
   return { list: target => lists[target].map(t => ({ ...t })) };
