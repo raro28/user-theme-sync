@@ -1,9 +1,12 @@
-// Checks of src/ui/page.ts under gjs with the fake catalog and status: no writes while building,
+// Checks of src/ui/page.ts under gjs with the fake catalog and status: no writes while building
+// (the wallpaper config dir is created, empty),
 // the Light/Dark toggle drives the theme groups and the embedded WallpaperEditor before and after
-// forced GC (ModeView lifetime), the Open Mural row, rows for values not in the catalog, and the
+// forced GC (ModeView lifetime), the Open Mural row (launch context, error toast), the Per-Monitor
+// Wallpaper description and hint, rows for values not in the catalog, and the
 // User Themes banner. Run via `npm run check:gjs`
 // (scripts/gjs-check.sh: private broadway display). usage: page-check.js <schema dir>
 import Adw from 'gi://Adw';
+import Gdk from 'gi://Gdk?version=4.0';
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import Gtk from 'gi://Gtk?version=4.0';
@@ -38,11 +41,20 @@ function check(name: string, got: unknown, want: unknown): void {
 
 Adw.init();
 const ut = (p: Partial<UserThemesStatus>): UserThemesStatus => ({ installed: true, enabled: true, state: 'active', ...p });
-const status = new FakeStatus({ mode: 'dark', userThemes: ut({}), userGtkCss: false, recordUnwritable: false, muralInstalled: true }, settings, fakeCatalog);
+const status = new FakeStatus({
+  mode: 'dark', userThemes: ut({}), perMonitorWallpaper: ut({}), userGtkCss: false, recordUnwritable: false,
+  muralInstalled: true, muralLaunchFails: false,
+}, settings, fakeCatalog);
 const signals = new SignalConnections();
+// The editor's ConfigStore creates the config dir (gjs-check.sh: XDG_CONFIG_HOME in a temp dir).
+const wallpaperDir = Gio.File.new_for_path(GLib.build_filenamev([GLib.get_user_config_dir(), 'per-monitor-wallpaper']));
+const dirState = () => (wallpaperDir.query_exists(null) ? [...wallpaperDir.enumerate_children('standard::name', Gio.FileQueryInfoFlags.NONE, null)].map((i) => i.get_name()) : 'absent');
+check('wallpaper config dir before building', dirState(), 'absent');
 const page = buildPage(settings, fakeCatalog, status, settings.create_action(LIBADWAITA_ENABLED_KEY), signals);
-const win = new Adw.Window({ content: page });
+// Toasts go to the nearest Adw.ToastOverlay, as in Adw.PreferencesWindow.
+const win = new Adw.Window({ content: new Adw.ToastOverlay({ child: page }) });
 check('writes while building', writes, []);
+check('wallpaper config dir after building: created, empty', dirState(), []);
 
 function walk(w: Gtk.Widget, out: Gtk.Widget[] = []): Gtk.Widget[] {
   out.push(w);
@@ -77,6 +89,34 @@ check('Open Mural: installed', muralRow().visible, true);
 status.update({ muralInstalled: false });
 check('Open Mural: not installed', muralRow().visible, false);
 status.update({ muralInstalled: true });
+const labels = () => walk(win).filter((w) => w instanceof Gtk.Label).map((l) => (l as Gtk.Label).label);
+muralRow().emit('activated');
+check('Open Mural: launch context', status.launchContext instanceof Gdk.AppLaunchContext, true);
+check('Open Mural: no toast', labels().filter((l) => l.startsWith('Cannot open Mural')), []);
+status.update({ muralLaunchFails: true });
+muralRow().emit('activated');
+while (GLib.MainContext.default().iteration(false));
+check('Open Mural: launch error toast', labels().filter((l) => l.startsWith('Cannot open Mural')), ['Cannot open Mural: Fake: launch failed']);
+status.update({ muralLaunchFails: false });
+
+const wallpaper = walk(win).find((w) => w instanceof Adw.PreferencesGroup && w.title === 'Wallpaper') as Adw.PreferencesGroup;
+const hint = walk(wallpaper).find((w) => w instanceof Adw.ActionRow && w.has_css_class('warning')) as Adw.ActionRow;
+const wallpaperState = () => [wallpaper.description, hint.visible ? hint.title : 'hidden'];
+check('wallpaper: Per-Monitor Wallpaper active', wallpaperState(), ['Applied by Per-Monitor Wallpaper while the system style is dark.', 'hidden']);
+for (const [name, pmw, title] of [
+  ['not installed', ut({ installed: false, enabled: false, state: 'unknown' }), 'Per-Monitor Wallpaper is not installed'],
+  ['disabled', ut({ enabled: false, state: 'inactive' }), 'Per-Monitor Wallpaper is not enabled'],
+  ['failed', ut({ state: 'failed' }), 'Per-Monitor Wallpaper failed to load'],
+  ['not running', ut({ state: 'inactive' }), 'Per-Monitor Wallpaper is enabled but not running'],
+] as const) {
+  status.update({ perMonitorWallpaper: pmw });
+  check(`wallpaper: Per-Monitor Wallpaper ${name}`, wallpaperState(), ['Wallpapers for the dark style.', title]);
+}
+toggles.active_name = 'light';
+check('wallpaper: not installed, light', wallpaper.description, 'Wallpapers for the light style.');
+status.update({ perMonitorWallpaper: ut({}) });
+check('wallpaper: active again, light', wallpaperState(), ['Applied by Per-Monitor Wallpaper while the system style is light.', 'hidden']);
+toggles.active_name = 'dark';
 
 const icons = row(0, 'Icons');
 const nIcons = fakeCatalog.list('icons').length;

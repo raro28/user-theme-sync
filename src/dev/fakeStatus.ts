@@ -1,7 +1,7 @@
 import type Gio from 'gi://Gio';
 import type { StatusSnapshot } from '../adapters/status.js';
 import type { Catalog } from '../lib/catalog.js';
-import type { UserThemesStatus } from '../lib/extensions.js';
+import type { ExtensionStatus, UserThemesStatus } from '../lib/extensions.js';
 import type { Mode } from '../lib/scheme.js';
 import { LIBADWAITA_ENABLED_KEY, settingsKey } from '../lib/targets.js';
 import type { PrefsStatus } from '../ui/types.js';
@@ -10,11 +10,14 @@ import type { PrefsStatus } from '../ui/types.js';
 export interface FakeEnv {
   mode: Mode;
   userThemes: UserThemesStatus;
+  perMonitorWallpaper: ExtensionStatus;
   /** A user-owned ~/.config/gtk-4.0/gtk.css exists. */
   userGtkCss: boolean;
   /** The link record (~/.local/state/user-theme-sync/libadwaita-links.json) cannot be written. */
   recordUnwritable: boolean;
   muralInstalled: boolean;
+  /** openMural() throws. */
+  muralLaunchFails: boolean;
 }
 
 /**
@@ -24,6 +27,7 @@ export interface FakeEnv {
  */
 export class FakeStatus implements PrefsStatus {
   private listeners: (() => void)[] = [];
+  private readonly changedId: number;
 
   /** Called with a message when the page triggers an action that has no real effect here. */
   notify: (message: string) => void = () => {};
@@ -33,7 +37,13 @@ export class FakeStatus implements PrefsStatus {
     private settings: Gio.Settings,
     private catalog: Catalog,
   ) {
-    settings.connect('changed', () => this.emit());
+    this.changedId = settings.connect('changed', () => this.emit());
+  }
+
+  /** Disconnects from `settings` and drops the subscribers, like `LiveStatus.destroy()`. */
+  destroy(): void {
+    this.settings.disconnect(this.changedId);
+    this.listeners.length = 0;
   }
 
   get current(): FakeEnv {
@@ -44,6 +54,7 @@ export class FakeStatus implements PrefsStatus {
     return {
       mode: this.env.mode,
       userThemes: { ...this.env.userThemes },
+      perMonitorWallpaper: { ...this.env.perMonitorWallpaper },
       libadwaita: this.libadwaita(),
       muralInstalled: this.env.muralInstalled,
     };
@@ -63,7 +74,12 @@ export class FakeStatus implements PrefsStatus {
     this.notify('Fake: User Themes enabled');
   }
 
-  openMural(): void {
+  /** The context of the last openMural() call. */
+  launchContext: Gio.AppLaunchContext | null = null;
+
+  openMural(context: Gio.AppLaunchContext): void {
+    this.launchContext = context;
+    if (this.env.muralLaunchFails) throw new Error('Fake: launch failed');
     this.notify('Fake: would launch Mural');
   }
 

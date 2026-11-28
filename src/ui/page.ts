@@ -1,9 +1,9 @@
 import Adw from 'gi://Adw';
 import type Gio from 'gi://Gio';
-import type { SignalConnections } from '../adapters/signals.js';
+import { SignalConnections } from '../adapters/signals.js';
 import type { Catalog } from '../lib/catalog.js';
 import { userThemesBannerKind, type UserThemesBannerKind } from '../lib/extensions.js';
-import { settingsKey } from '../lib/targets.js';
+import { LIBADWAITA_ENABLED_KEY, settingsKey } from '../lib/targets.js';
 import { libadwaitaGroup } from './libadwaita.js';
 import { ModeView } from './modeView.js';
 import { modeSwitcherGroup, perModeGroups } from './perMode.js';
@@ -36,6 +36,33 @@ export function buildPage(
   page.add(libadwaitaGroup(settings, catalog, status, libadwaitaEnabled, view, signals));
   page.add(wallpaperGroup(status, view));
   return page;
+}
+
+/**
+ * Adds the page to `window` with its own `SignalConnections`. On `close-request`, and when
+ * building the page throws, disconnects the page's handlers and calls `release` (which must drop
+ * `status`'s subscribers). After that the window, the page and its widgets can be collected.
+ */
+export function addPage(
+  window: Adw.PreferencesWindow,
+  settings: Gio.Settings,
+  catalog: Catalog,
+  status: PrefsStatus,
+  release: () => void,
+): void {
+  const signals = new SignalConnections();
+  try {
+    window.add(buildPage(settings, catalog, status, settings.create_action(LIBADWAITA_ENABLED_KEY), signals));
+  } catch (e) {
+    signals.disconnectAll();
+    release();
+    throw e;
+  }
+  window.connect('close-request', () => {
+    signals.disconnectAll();
+    release();
+    return false;
+  });
 }
 
 const BANNER_TITLE: Record<Exclude<UserThemesBannerKind, 'hidden'>, string> = {

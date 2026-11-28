@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { enableExtensionLists, extensionRunState, userThemesBannerKind, type UserThemesStatus } from './extensions.js';
+import { enableExtensionLists, extensionProblem, extensionRunState, userThemesBannerKind, type UserThemesStatus } from './extensions.js';
 
 const UUID = 'user-theme@gnome-shell-extensions.gcampax.github.com';
 
@@ -27,6 +27,17 @@ test('userThemesBannerKind: shell target on', () => {
   assert.equal(userThemesBannerKind(true, ut({ enabled: false, state: 'unknown' })), 'disabled');
   assert.equal(userThemesBannerKind(true, ut({ state: 'inactive' })), 'not-running');
   assert.equal(userThemesBannerKind(true, ut({ state: 'unknown' })), 'hidden');
+});
+test('extensionProblem', () => {
+  assert.equal(extensionProblem(ut({})), 'ok');
+  assert.equal(extensionProblem(ut({ installed: false, enabled: false, state: 'unknown' })), 'not-installed');
+  assert.equal(extensionProblem(ut({ installed: false, state: 'active' })), 'not-installed');
+  assert.equal(extensionProblem(ut({ state: 'failed' })), 'failed');
+  assert.equal(extensionProblem(ut({ enabled: false, state: 'inactive' })), 'disabled');
+  assert.equal(extensionProblem(ut({ enabled: false, state: 'unknown' })), 'disabled');
+  assert.equal(extensionProblem(ut({ enabled: false, state: 'active' })), 'ok');
+  assert.equal(extensionProblem(ut({ state: 'inactive' })), 'not-running');
+  assert.equal(extensionProblem(ut({ state: 'unknown' })), 'ok');
 });
 test('userThemesBannerKind: ACTIVE hides it even before enabled-extensions catches up', () => {
   assert.equal(userThemesBannerKind(true, ut({ enabled: false, state: 'active' })), 'hidden');

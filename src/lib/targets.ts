@@ -8,6 +8,7 @@ export const ENABLED_EXTENSIONS_KEY = 'enabled-extensions';
 export const DISABLED_EXTENSIONS_KEY = 'disabled-extensions';
 export const USER_THEME_SCHEMA = 'org.gnome.shell.extensions.user-theme';
 export const USER_THEME_UUID = 'user-theme@gnome-shell-extensions.gcampax.github.com';
+export const PER_MONITOR_WALLPAPER_UUID = 'per-monitor-wallpaper@ekthor';
 export const LIBADWAITA_ENABLED_KEY = 'libadwaita-enabled';
 
 export const TARGET_IDS: readonly TargetId[] = ['gtk', 'icons', 'cursor', 'shell'];

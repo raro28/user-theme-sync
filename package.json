@@ -12,7 +12,7 @@
     "test": "rm -rf .test-build && esbuild src/lib/*.test.ts --bundle --format=esm --platform=node --outdir=.test-build && node --test '.test-build/*.js'",
     "prefs:build": "npm run build && esbuild src/dev/prefsHost.ts --bundle --format=esm --outfile=.dev-build/prefs-host.js '--external:gi://*'",
     "prefs:host": "npm run prefs:build && gjs -m .dev-build/prefs-host.js",
-    "check:gjs": "npm run build && esbuild src/dev/pageCheck.ts --bundle --format=esm --outfile=.dev-build/page-check.js '--external:gi://*' --external:system && scripts/gjs-check.sh .dev-build/page-check.js dist/schemas"
+    "check:gjs": "npm run build && esbuild page-check=src/dev/pageCheck.ts lifecycle-check=src/dev/lifecycleCheck.ts --bundle --format=esm --outdir=.dev-build '--external:gi://*' --external:system && scripts/gjs-check.sh .dev-build/page-check.js dist/schemas && scripts/gjs-check.sh .dev-build/lifecycle-check.js dist/schemas"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

@@ -1,3 +1,4 @@
+import type Gio from 'gi://Gio';
 import GioUnix from 'gi://GioUnix';
 
 const MURAL_DESKTOP_ID = 'dev.muy.Mural.desktop';
@@ -7,7 +8,9 @@ export function muralApp(): GioUnix.DesktopAppInfo | null {
   return GioUnix.DesktopAppInfo.new(MURAL_DESKTOP_ID);
 }
 
-/** Launches Mural if it is installed. */
-export function launchMural(): void {
-  muralApp()?.launch([], null);
+/** Launches Mural with `context` (the caller's display). Throws when it is not installed or the launch fails. */
+export function launchMural(context: Gio.AppLaunchContext): void {
+  const app = muralApp();
+  if (!app) throw new Error('Mural is not installed');
+  app.launch([], context);
 }

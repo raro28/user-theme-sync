@@ -1,4 +1,5 @@
 import GObject from 'gi://GObject';
+import type Gtk from 'gi://Gtk?version=4.0';
 import type { Mode } from '../lib/scheme.js';
 
 /**
@@ -36,3 +37,10 @@ export const ModeView = GObject.registerClass(
   },
 );
 export type ModeView = InstanceType<typeof ModeView>;
+
+/** Shows each widget only while `view` is on its mode. */
+export function showForMode(view: ModeView, widgets: { mode: Mode; widget: Gtk.Widget }[]): void {
+  view.watch((m) => {
+    for (const { mode, widget } of widgets) widget.visible = mode === m;
+  });
+}
