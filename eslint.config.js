@@ -11,6 +11,7 @@ const NO_STATUS = {
   regex: '^(\\.\\.?/)+(adapters/)?status(\\.js)?$',
   message: 'src/adapters/status.ts is prefs-only (D-Bus, file monitors); shell-side code must not import it.',
 };
+const NO_MURAL = { group: ['mural', 'mural/*'], message: 'Mural is GTK UI: import it only in src/ui, src/dev.' };
 const NO_DYNAMIC_GI_UI = {
   selector: 'ImportExpression[source.value=/^gi:\\/\\/(Gtk|Gdk|Adw)(\\?|$)/]',
   message: GI_UI_MSG,
@@ -38,7 +39,7 @@ export default tseslint.config(
     files: ['src/**/*.ts'],
     ignores: ['src/ui/**', 'src/prefs.ts', 'src/dev/**'],
     rules: {
-      'no-restricted-imports': ['error', { patterns: [NO_GI_UI, NO_UI_DIR, NO_STATUS] }],
+      'no-restricted-imports': ['error', { patterns: [NO_GI_UI, NO_UI_DIR, NO_STATUS, NO_MURAL] }],
       'no-restricted-syntax': ['error', NO_DYNAMIC_GI_UI],
     },
   },
@@ -55,6 +56,7 @@ export default tseslint.config(
           },
           NO_UI_DIR,
           NO_STATUS,
+          NO_MURAL,
         ],
       }],
     },
@@ -64,8 +66,15 @@ export default tseslint.config(
     files: ['src/lib/**/*.ts'],
     rules: {
       'no-restricted-imports': ['error', {
-        patterns: [{ group: ['gi://*', 'resource://**'], message: 'src/lib must stay pure and node-testable.' }, NO_UI_DIR],
+        patterns: [{ group: ['gi://*', 'resource://**'], message: 'src/lib must stay pure and node-testable.' }, NO_UI_DIR, NO_MURAL],
       }],
+    },
+  },
+  {
+    // src/prefs.ts wires only.
+    files: ['src/prefs.ts'],
+    rules: {
+      'no-restricted-imports': ['error', { patterns: [NO_MURAL] }],
     },
   },
   {
