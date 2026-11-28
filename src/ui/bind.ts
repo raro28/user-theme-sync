@@ -3,7 +3,7 @@ import GLib from 'gi://GLib';
 import GObject from 'gi://GObject';
 import type Gio from 'gi://Gio';
 import Gtk from 'gi://Gtk?version=4.0';
-import type { ThemeInfo } from './types.js';
+import type { ThemeInfo } from '../lib/catalog.js';
 
 type Selectable = Adw.ComboRow;
 

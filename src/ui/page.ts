@@ -1,11 +1,12 @@
 import Adw from 'gi://Adw';
 import type Gio from 'gi://Gio';
+import type { Catalog } from '../lib/catalog.js';
+import { settingsKey } from '../lib/targets.js';
 import { libadwaitaGroup } from './libadwaita.js';
 import { ModeView } from './modeView.js';
 import { modeSwitcherGroup, perModeGroups } from './perMode.js';
 import { installStyle } from './style.js';
-import { enabledKey, targetMeta } from './targets.js';
-import type { Catalog, PageOptions, PrefsStatus } from './types.js';
+import type { PageOptions, PrefsStatus } from './types.js';
 import { wallpaperGroup } from './wallpaper.js';
 
 /**
@@ -34,7 +35,7 @@ export function buildPage(
 
 /** Shown while the shell target is on and User Themes is not installed and enabled. */
 function userThemesBanner(settings: Gio.Settings, status: PrefsStatus): Adw.Banner {
-  const key = enabledKey(targetMeta('shell'));
+  const key = settingsKey('shell', 'enabled');
   const banner = new Adw.Banner();
   const sync = () => {
     const { installed, enabled } = status.snapshot().userThemes;

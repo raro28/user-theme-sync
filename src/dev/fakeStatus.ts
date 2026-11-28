@@ -1,6 +1,10 @@
 import type Gio from 'gi://Gio';
+import type { UserThemesStatus } from '../adapters/settings.js';
+import type { StatusSnapshot } from '../adapters/status.js';
+import type { Catalog } from '../lib/catalog.js';
 import type { Mode } from '../lib/scheme.js';
-import type { Catalog, LibadwaitaStatus, PrefsStatus, StatusSnapshot, UserThemesStatus } from '../ui/types.js';
+import { LIBADWAITA_ENABLED_KEY, settingsKey } from '../lib/targets.js';
+import type { PrefsStatus } from '../ui/types.js';
 
 /** Inputs the host's mock menu flips. */
 export interface FakeEnv {
@@ -11,8 +15,8 @@ export interface FakeEnv {
 }
 
 /**
- * Fake PrefsStatus for the dev host. libadwaita status imitates feat/backend's planLinks for the
- * active mode: disabled, then unsupported (theme without GTK 4 styles), then conflict, else linked.
+ * Fake PrefsStatus for the dev host. libadwaita status imitates planLinks for the active mode:
+ * disabled, then unsupported (theme without GTK 4 styles), then conflict, else linked.
  */
 export class FakeStatus implements PrefsStatus {
   private listeners: (() => void)[] = [];
@@ -24,10 +28,8 @@ export class FakeStatus implements PrefsStatus {
     private env: FakeEnv,
     private settings: Gio.Settings,
     private catalog: Catalog,
-    private libadwaitaEnabled: Gio.Action,
   ) {
     settings.connect('changed', () => this.emit());
-    libadwaitaEnabled.connect('notify::state', () => this.emit());
   }
 
   get current(): FakeEnv {
@@ -56,9 +58,9 @@ export class FakeStatus implements PrefsStatus {
     this.notify('Fake: would launch Mural');
   }
 
-  private libadwaita(): LibadwaitaStatus {
-    if (!(this.libadwaitaEnabled.state?.get_boolean() ?? false)) return { status: 'disabled', conflicts: [] };
-    const id = this.settings.get_string(`gtk-theme-${this.env.mode}`);
+  private libadwaita(): StatusSnapshot['libadwaita'] {
+    if (!this.settings.get_boolean(LIBADWAITA_ENABLED_KEY)) return { status: 'disabled', conflicts: [] };
+    const id = this.settings.get_string(settingsKey('gtk', this.env.mode));
     if (!this.catalog.list('gtk').find((t) => t.id === id)?.libadwaita) return { status: 'unsupported', conflicts: [] };
     if (this.env.userGtkCss) return { status: 'conflict', conflicts: ['gtk.css'] };
     return { status: 'linked', conflicts: [] };

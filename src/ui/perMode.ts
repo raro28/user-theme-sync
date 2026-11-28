@@ -2,11 +2,13 @@ import Adw from 'gi://Adw';
 import Gio from 'gi://Gio';
 import GObject from 'gi://GObject';
 import Gtk from 'gi://Gtk?version=4.0';
+import type { Catalog } from '../lib/catalog.js';
 import type { Mode } from '../lib/scheme.js';
+import { settingsKey } from '../lib/targets.js';
 import { bindThemeKey, nameExpression, themeModel } from './bind.js';
 import type { ModeView } from './modeView.js';
-import { MODE_ICON, MODE_LABEL, MODES, TARGETS, enabledKey, modeKey } from './targets.js';
-import type { Catalog, PrefsStatus } from './types.js';
+import { MODE_ICON, MODE_LABEL, MODES, TARGETS } from './targets.js';
+import type { PrefsStatus } from './types.js';
 
 /** Light/Dark toggle group selecting the mode being edited; the system mode is badged. */
 export function modeSwitcherGroup(status: PrefsStatus, view: ModeView): Adw.PreferencesGroup {
@@ -50,9 +52,9 @@ export function perModeGroups(settings: Gio.Settings, catalog: Catalog, view: Mo
         enable_search: themes.length > 8,
         expression: nameExpression(),
       });
-      bindThemeKey(settings, modeKey(t, mode), row, themes);
+      bindThemeKey(settings, settingsKey(t.id, mode), row, themes);
       const sw = new Gtk.Switch({ valign: Gtk.Align.CENTER, tooltip_text: `Switch ${t.title.toLowerCase()} with the style` });
-      settings.bind(enabledKey(t), sw, 'active', Gio.SettingsBindFlags.DEFAULT);
+      settings.bind(settingsKey(t.id, 'enabled'), sw, 'active', Gio.SettingsBindFlags.DEFAULT);
       row.add_suffix(sw);
       group.add(row);
     }

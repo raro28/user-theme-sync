@@ -9,6 +9,7 @@ import Adw from 'gi://Adw';
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import Gtk from 'gi://Gtk?version=4.0';
+import { LIBADWAITA_ENABLED_KEY } from '../lib/targets.js';
 import { buildPage } from '../ui/page.js';
 import { fakeCatalog } from './fakeCatalog.js';
 import { FakeStatus } from './fakeStatus.js';
@@ -21,7 +22,6 @@ declare global {
 }
 
 const SCHEMA_ID = 'org.gnome.shell.extensions.user-theme-sync';
-const LIBADWAITA_KEY = 'libadwaita-enabled';
 
 const flags = new Map(ARGV.map((a) => a.replace(/^--/, '').split('=') as [string, string]));
 const [width, height] = (flags.get('size') ?? '640x820').split('x').map(Number);
@@ -43,21 +43,14 @@ const SEED: [string, boolean | string][] = [
   ['icon-theme-enabled', true], ['icon-theme-light', 'Papirus-Light'], ['icon-theme-dark', 'Papirus-Dark'],
   ['cursor-theme-enabled', false], ['cursor-theme-light', 'Adwaita'], ['cursor-theme-dark', 'Bibata-Modern-Ice'],
   ['shell-theme-enabled', true], ['shell-theme-light', ''], ['shell-theme-dark', 'Orchis'],
+  [LIBADWAITA_ENABLED_KEY, flags.get('libadwaita') === 'on'],
 ];
 for (const [key, value] of SEED) {
   if (typeof value === 'boolean') settings.set_boolean(key, value);
   else settings.set_string(key, value);
 }
 
-// The schema key once feat/backend's schema is built into dist/; a stand-in action until then.
-const libadwaitaOn = flags.get('libadwaita') === 'on';
-let libadwaitaEnabled: Gio.Action;
-if (schema.has_key(LIBADWAITA_KEY)) {
-  settings.set_boolean(LIBADWAITA_KEY, libadwaitaOn);
-  libadwaitaEnabled = settings.create_action(LIBADWAITA_KEY);
-} else {
-  libadwaitaEnabled = Gio.SimpleAction.new_stateful(LIBADWAITA_KEY, null, GLib.Variant.new_boolean(libadwaitaOn));
-}
+const libadwaitaEnabled = settings.create_action(LIBADWAITA_ENABLED_KEY);
 
 const userThemes = flags.get('user-themes') ?? 'on';
 const status = new FakeStatus(
@@ -68,7 +61,6 @@ const status = new FakeStatus(
   },
   settings,
   fakeCatalog,
-  libadwaitaEnabled,
 );
 
 // StyleManager needs Gtk initialized: call only after the application starts.

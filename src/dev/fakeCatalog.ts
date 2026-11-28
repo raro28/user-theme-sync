@@ -1,4 +1,4 @@
-import type { Catalog, TargetId, ThemeInfo } from '../ui/types.js';
+import type { Catalog, TargetId, ThemeInfo } from '../lib/catalog.js';
 
 const THEMES: Record<TargetId, ThemeInfo[]> = {
   gtk: [

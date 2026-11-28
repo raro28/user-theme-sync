@@ -1,7 +1,8 @@
 import type Adw from 'gi://Adw';
 import { ExtensionPreferences } from 'resource:///org/gnome/Shell/Extensions/js/extensions/prefs.js';
 import { buildPage } from './ui/page.js';
-import type { Catalog, PrefsStatus } from './ui/types.js';
+import type { Catalog } from './lib/catalog.js';
+import type { PrefsStatus } from './ui/types.js';
 
 // Placeholders until the backend (src/lib/catalog.ts, status adapters) lands on main.
 const EMPTY_CATALOG: Catalog = { list: () => [] };
