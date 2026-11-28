@@ -1,5 +1,5 @@
-// Lifecycle check of the prefs window under gjs: N times, fill an Adw.PreferencesWindow the way
-// src/prefs.ts does (fake catalog and status), present it (realized, on the private broadway
+// Lifecycle check of the prefs window under gjs: N times, fill an Adw.PreferencesWindow with
+// addPage as src/prefs.ts does (fake catalog and status), present it (realized, on the private broadway
 // display), flip the Light/Dark toggle, close it (close-request teardown); then force GC and check
 // through WeakRefs that no window, page, group or WallpaperEditor is still alive.
 // Run via `npm run check:gjs` (scripts/gjs-check.sh). usage: lifecycle-check.js <schema dir> [n]
@@ -9,10 +9,7 @@ import GLib from 'gi://GLib';
 import Gtk from 'gi://Gtk?version=4.0';
 import System from 'system';
 import { WallpaperEditor } from 'mural';
-import { SignalConnections } from '../adapters/signals.js';
-import { LIBADWAITA_ENABLED_KEY } from '../lib/targets.js';
-import { buildPage } from '../ui/page.js';
-import type { PrefsStatus } from '../ui/types.js';
+import { addPage } from '../ui/page.js';
 import { fakeCatalog } from './fakeCatalog.js';
 import { FakeStatus } from './fakeStatus.js';
 
@@ -47,35 +44,20 @@ const tracked = new Map<(typeof KINDS)[number], WeakRef<object>[]>(KINDS.map((k)
 const track = (kind: (typeof KINDS)[number], o: object) => tracked.get(kind)!.push(new WeakRef(o));
 const alive = () => Object.fromEntries(KINDS.map((k) => [k, tracked.get(k)!.filter((r) => r.deref() !== undefined).length]));
 
-/** src/prefs.ts fillPreferencesWindow, with the fake status in place of LiveStatus. */
-async function fill(window: Adw.PreferencesWindow, settings: Gio.Settings): Promise<void> {
-  const live = new FakeStatus({ mode: 'dark', userThemes: { installed: true, enabled: true, state: 'active' }, userGtkCss: false, recordUnwritable: false, muralInstalled: true }, settings, fakeCatalog);
-  const status: PrefsStatus = {
-    snapshot: () => live.snapshot(),
-    subscribe: (onChange) => live.subscribe(onChange),
-    enableUserThemes: () => live.enableUserThemes(),
-    openMural: () => live.openMural(),
-  };
-  const signals = new SignalConnections();
-  try {
-    window.add(buildPage(settings, fakeCatalog, status, settings.create_action(LIBADWAITA_ENABLED_KEY), signals));
-  } catch (e) {
-    signals.disconnectAll();
-    live.destroy();
-    throw e;
-  }
-  window.connect('close-request', () => {
-    signals.disconnectAll();
-    live.destroy();
-    return false;
-  });
+/** src/prefs.ts fillPreferencesWindow with the fake status. */
+function fill(window: Adw.PreferencesWindow, settings: Gio.Settings): void {
+  const status = new FakeStatus({
+    mode: 'dark', userThemes: { installed: true, enabled: true, state: 'active' },
+    userGtkCss: false, recordUnwritable: false, muralInstalled: true,
+  }, settings, fakeCatalog);
+  addPage(window, settings, fakeCatalog, status, () => status.destroy());
 }
 
 /** One open-use-close cycle; returns nothing so no reference outlives it. */
 async function cycle(i: number): Promise<void> {
   const settings = new Gio.Settings({ settings_schema: schema!, backend: Gio.memory_settings_backend_new() });
   const window = new Adw.PreferencesWindow({ default_width: 640, default_height: 1000 });
-  await fill(window, settings);
+  fill(window, settings);
   window.present();
   await sleep(300);
   const widgets = walk(window);

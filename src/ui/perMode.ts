@@ -7,8 +7,8 @@ import { themeChoices } from '../lib/choices.js';
 import type { Mode } from '../lib/scheme.js';
 import { settingsKey } from '../lib/targets.js';
 import { bindThemeKey, nameExpression } from './bind.js';
-import type { ModeView } from './modeView.js';
-import { MODE_ICON, MODE_LABEL, MODES, TARGETS } from './targets.js';
+import { showForMode, type ModeView } from './modeView.js';
+import { MODE_ICON, MODE_LABEL, MODES, TARGETS, type TargetMeta } from './targets.js';
 import type { PrefsStatus } from './types.js';
 
 /** Light/Dark toggle group selecting the mode being edited; the system mode is badged. */
@@ -52,29 +52,32 @@ export function perModeGroups(
   view: ModeView,
   signals: SignalConnections,
 ): Adw.PreferencesGroup[] {
-  const groups = MODES.map((mode) => {
-    const group = new Adw.PreferencesGroup({
-      title: 'Themes',
-      description: `Applied while the system style is ${MODE_LABEL[mode].toLowerCase()}.`,
-    });
-    for (const t of TARGETS) {
-      const themes = catalog.list(t.id);
-      const row = new Adw.ComboRow({
-        title: t.title,
-        subtitle: t.subtitle,
-        enable_search: themes.length > 8,
-        expression: nameExpression(),
-      });
-      bindThemeKey(settings, settingsKey(t.id, mode), row, (value) => themeChoices(t.id, themes, value), signals);
-      const sw = new Gtk.Switch({ valign: Gtk.Align.CENTER, tooltip_text: `Switch ${t.title.toLowerCase()} with the style` });
-      settings.bind(settingsKey(t.id, 'enabled'), sw, 'active', Gio.SettingsBindFlags.DEFAULT);
-      row.add_suffix(sw);
-      group.add(row);
-    }
-    return { mode, group };
+  const groups = MODES.map((mode) => ({ mode, widget: themeGroup(settings, catalog, mode, signals) }));
+  showForMode(view, groups);
+  return groups.map((g) => g.widget);
+}
+
+function themeGroup(settings: Gio.Settings, catalog: Catalog, mode: Mode, signals: SignalConnections): Adw.PreferencesGroup {
+  const group = new Adw.PreferencesGroup({
+    title: 'Themes',
+    description: `Applied while the system style is ${MODE_LABEL[mode].toLowerCase()}.`,
   });
-  view.watch((m) => {
-    for (const { mode, group } of groups) group.visible = mode === m;
+  for (const t of TARGETS) group.add(themeRow(settings, catalog, t, mode, signals));
+  return group;
+}
+
+// Own function: the row's handler closes over this scope, which must not hold the row's group.
+function themeRow(settings: Gio.Settings, catalog: Catalog, t: TargetMeta, mode: Mode, signals: SignalConnections): Adw.ComboRow {
+  const themes = catalog.list(t.id);
+  const row = new Adw.ComboRow({
+    title: t.title,
+    subtitle: t.subtitle,
+    enable_search: themes.length > 8,
+    expression: nameExpression(),
   });
-  return groups.map((g) => g.group);
+  bindThemeKey(settings, settingsKey(t.id, mode), row, (value) => themeChoices(t.id, themes, value), signals);
+  const sw = new Gtk.Switch({ valign: Gtk.Align.CENTER, tooltip_text: `Switch ${t.title.toLowerCase()} with the style` });
+  settings.bind(settingsKey(t.id, 'enabled'), sw, 'active', Gio.SettingsBindFlags.DEFAULT);
+  row.add_suffix(sw);
+  return row;
 }

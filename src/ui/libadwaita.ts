@@ -6,7 +6,7 @@ import type { Catalog } from '../lib/catalog.js';
 import type { Mode } from '../lib/scheme.js';
 import { settingsKey } from '../lib/targets.js';
 import { bindBoolAction } from './bind.js';
-import type { ModeView } from './modeView.js';
+import { showForMode, type ModeView } from './modeView.js';
 import { MODE_ICON, MODE_LABEL, MODES } from './targets.js';
 import type { PrefsStatus } from './types.js';
 
@@ -53,11 +53,9 @@ export function libadwaitaGroup(
   error.add_prefix(new Gtk.Image({ icon_name: 'dialog-error-symbolic' }));
   group.add(error);
 
-  const support = MODES.map((mode) => {
-    const row = supportRow(settings, catalog, status, mode, settingsKey('gtk', mode), signals);
-    group.add(row);
-    return { mode, row };
-  });
+  const support = MODES.map((mode) => ({ mode, widget: supportRow(settings, catalog, status, mode, settingsKey('gtk', mode), signals) }));
+  for (const { widget } of support) group.add(widget);
+  showForMode(view, support);
 
   const syncStatus = () => {
     const { status: link, conflicts, error: message } = status.snapshot().libadwaita;
@@ -69,10 +67,6 @@ export function libadwaitaGroup(
   };
   syncStatus();
   status.subscribe(syncStatus);
-
-  view.watch((m) => {
-    for (const { mode, row } of support) row.visible = mode === m;
-  });
   return group;
 }
 
