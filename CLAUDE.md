@@ -36,6 +36,15 @@ value is skipped for `gtk`, `icons`, `cursor` (unset) and written for `shell`, w
 the libadwaita links. Nothing else is written, so a hand-set `gtk-theme` stays until the next
 trigger. Extension disable writes nothing and leaves the links in place.
 
+The shell target is deferred while the screen is locked and, after unlock, until User Themes is
+`ACTIVE` again (`splitDeferred`, `src/lib/plan.ts`; `ThemeSync` watches `Main.sessionMode`
+`updated` and `Main.extensionManager` `extension-state-changed`, both disconnected in `stop()`).
+The deferred write then applies the active mode's value at that time. Reason: User Themes has
+`session-modes` `["user"]`, so the shell disables it on lock and re-enables it asynchronously
+after unlock; its `disable()` leaves its `changed::name` handler connected with `_settings` null,
+so a `name` write in that window logs `JS ERROR: TypeError: can't access property "get_string",
+this._settings is null`. The other targets and the libadwaita links are applied while locked.
+
 ## Chat format
 
 These rules bind your replies and any document you write or edit, equally.
@@ -68,15 +77,17 @@ The GUI connects to the backend and holds no logic.
 
 - `src/lib/` — pure logic. No `gi://` or `resource://` imports. Unit-tested
   (`*.test.ts`, `node --test`). `scheme.ts` (mode), `targets.ts` (key mapping), `plan.ts`
-  (`planApply`, `effectOfKeyChange`), `catalog.ts` (theme classification, `buildCatalog`),
-  `libadwaita.ts` (`planLinks` over the link record, record parse/serialize), `paths.ts` (search
+  (`planApply`, `effectOfKeyChange`, `splitDeferred`), `catalog.ts` (theme classification, `buildCatalog`),
+  `libadwaita.ts` (`planLinks` over the link record, record parse/serialize, `UNLINKED_ENTRIES`,
+  `intentRecord`, `opStillValid`, `settledRecord`, `stateFileChange`), `paths.ts` (search
   paths, path normalization).
 - `src/adapters/` — thin Gio/GLib wrappers around `src/lib/`, shared by the shell and prefs
   processes: Gio/GLib/GObject imports only. `fs.ts`, `env.ts` (GLib dirs), `catalog.ts`
   (`loadCatalog`), `settings.ts` (`readSnapshot`, `currentMode`, `applyWrites`, `lookupSchema`,
   `userThemesStatus`), `libadwaita.ts` (`inspectLibadwaita`, `syncLibadwaita`,
   `libadwaitaStatus`).
-- `src/runtime/` — shell-process only. `themeSync.ts` (`ThemeSync`): signal wiring and logging.
+- `src/runtime/` — shell-process only. `themeSync.ts` (`ThemeSync`): signal wiring, the deferred shell
+  write while locked, and logging.
 - `src/extension.ts` — shell runtime entry (`Extension` from
   `resource:///org/gnome/shell/extensions/extension.js`). Wiring only: starts/stops `ThemeSync`.
 - `src/prefs.ts` — prefs-process entry (`ExtensionPreferences` from
@@ -97,7 +108,7 @@ ESLint (`eslint.config.js`) enforces the layering with `no-restricted-imports`: 
 imports no `gi://*` or `resource://*`; `src/adapters/**` imports only `gi://Gio`, `gi://GLib`,
 `gi://GObject` (with or without `?version=`) and no `resource://*`; `gi://Gtk`, `gi://Gdk`,
 `gi://Adw` are allowed only in `src/ui/**`, `src/prefs.ts`, `src/dev/**`; `src/ui/**` imports no
-`resource://*`; `src/extension.ts`, `src/runtime/**`, `src/adapters/**` import nothing from
+`resource://*`; every file outside `src/ui/**`, `src/prefs.ts`, `src/dev/**` imports nothing from
 `src/ui/`. `no-restricted-syntax` rejects a dynamic `import('gi://Gtk|Gdk|Adw…')` outside
 `src/ui/**`, `src/prefs.ts`, `src/dev/**`. Flat config replaces a rule's options per file instead
 of merging them, so each block lists every restriction for its files.
@@ -132,7 +143,8 @@ sets it. `name` is the unlocalized `Name` from `index.theme` (`[Icon Theme]`, el
 
 Opt-in (`libadwaita-enabled`, default `false`). Theme: `gtk-theme-<active mode>`, independent of
 `gtk-theme-enabled`. The source is the first theme root holding `<theme>/gtk-4.0/gtk.css`; every
-top-level entry there except `gtk-dark.css` (`linkableEntries`; GTK4 does not load it, see below)
+top-level entry there except `UNLINKED_ENTRIES` (`linkableEntries`: `gtk-dark.css`, which GTK4
+does not load, see below; `settings.ini`, `bookmarks`, `servers`, which are user GTK config files)
 is symlinked (absolute target) from `$XDG_CONFIG_HOME/gtk-4.0/`, e.g. `gtk.css`, `assets`,
 `windows-assets`, `thumbnail.png` for WhiteSur. A WhiteSur-like theme with only `gtk.css` and
 `assets` linked made a libadwaita window with a header bar log 6 `Gtk-CRITICAL
@@ -140,25 +152,48 @@ gtk_css_section_get_bytes: assertion 'section != NULL'` (its `-gtk-scaled(url("w
 title buttons); with the full set linked, 0.
 
 Ownership is by record. `$XDG_STATE_HOME/user-theme-sync/libadwaita-links.json`
-(`GLib.get_user_state_dir()`, `libadwaitaStatePath()`) maps entry name → absolute target this
-extension wrote. An entry is ours only if it is recorded and its `readlink` still equals the
-recorded target; anything else is foreign and is never removed or replaced, whatever it points at.
-A recorded entry that no longer matches is dropped from the record. With the override disabled and
-an empty record, `syncLibadwaita` reads the state file and does nothing else. Each remove/replace
-re-checks `lstat` + `readlink` right before acting (skipped and logged if changed). A relink
-creates the symlink at a temp name in the same dir and renames it over the old link
-(`Gio.File.move`, `OVERWRITE | NOFOLLOW_SYMLINKS`; verified: the temp's inode becomes the link's,
-and a symlink to a directory is replaced, not followed). The state file is rewritten (GLib
-`file_set_contents`) only when it changes, to what was actually done, and deleted when empty.
-`planLinks` (`src/lib/libadwaita.ts`) takes the record and returns the new one. Status:
+(`GLib.get_user_state_dir()`, `libadwaitaStatePath()`) maps entry name → the absolute target this
+extension wrote (a string), or the old and new targets while a replace is in flight (an array). An
+entry is ours only if it is recorded and its `readlink` equals one of its recorded targets;
+anything else is foreign and is never removed or replaced, whatever it points at. A recorded entry
+that no longer matches is dropped from the record. `planLinks` (`src/lib/libadwaita.ts`) takes the
+record and returns the new one. `syncLibadwaita` (`src/adapters/libadwaita.ts`) does only I/O;
+every decision is in `src/lib/libadwaita.ts`:
+
+1. Record before act: when the plan has ops, the state file is first written with `intentRecord`
+   (previous record ∪ every link/replace target). If that write fails, no fs op runs and the
+   status is `error`. A crash or failed op at any later point therefore leaves only links the
+   next sync owns.
+2. Each op re-checks the entry right before acting (`opStillValid`: a link needs it absent;
+   remove/replace need `readlink` = the planned `expect`); a changed entry is skipped and logged.
+   A relink creates the symlink at a temp name in the same dir and renames it over the old link
+   (`Gio.File.move`, `OVERWRITE | NOFOLLOW_SYMLINKS`; verified: the temp's inode becomes the
+   link's, and a symlink to a directory is replaced, not followed).
+3. The state file is rewritten to `settledRecord` (from per-op outcomes; also when an op throws)
+   and deleted when that is empty. `stateFileChange` compares with the raw file contents, so an
+   unparseable or non-canonical file is rewritten after the sync; otherwise the file is written
+   only when it changes. With the override disabled, an empty record and no state file,
+   `syncLibadwaita` reads the state file and does nothing else.
+
+Known limitation: two gnome-shell processes sharing one `HOME` (for example a nested
+`--devkit` shell beside the session shell) can race the record: each reads, plans and writes it
+without a lock, so one's record can overwrite the other's (from the code; not reproduced).
+
+Status:
 
 - `disabled` — `libadwaita-enabled` false: recorded links are removed.
 - `unsupported` — enabled, theme empty or without `gtk-4.0/gtk.css`: recorded links are removed.
 - `conflict` — a foreign entry (file, directory, or unrecorded symlink, including one identical
   to what would be written) occupies an entry the theme provides: nothing new is linked, recorded
-  links are removed, the occupant is untouched, the shell logs a warning. Prefs reads the same
-  status via `libadwaitaStatus(settings)` or `inspectLibadwaita(theme, enabled)` (no side effects).
+  links are removed, the occupant is untouched, the shell logs a warning.
 - `linked` — links match the theme.
+- `error` — `error` holds the message. From `syncLibadwaita`: the intent record could not be
+  written (nothing done), an op threw, or the final record could not be written. From
+  `inspectLibadwaita`: the plan has ops and `unwritableReason` (`src/adapters/fs.ts`) finds the
+  state path a directory or its nearest existing ancestor not a writable directory.
+
+Prefs reads the status via `libadwaitaStatus(settings)` or `inspectLibadwaita(theme, enabled)` (no
+side effects).
 
 Live reload, verified on this host (GTK 4.24.2, libadwaita 1.10.0) in the headless session with a
 gjs `Adw.Application` reporting `Gtk.Label.get_color()`:
@@ -252,10 +287,12 @@ that command exits 2 for a UUID the running shell has not loaded, so a first ins
 enabled by the script: log out and back in once, then run
 `gnome-extensions enable user-theme-sync@ekthor`.
 
-`metadata.json` sets `"session-modes": ["user", "unlock-dialog"]`. Justification: the extension
-draws no UI; on the lock screen it only keeps its gsettings watchers. With `["user"]` alone the
-shell disables it on lock and enables it on unlock, and enable re-applies every target,
-overwriting hand-set values. Verified headless (lock via `org.gnome.ScreenSaver.Lock`, unlock via
+`metadata.json` sets `"session-modes": ["user", "unlock-dialog"]`. Justification: it is needed so
+that unlock does not re-apply every target over hand-set themes. The extension draws no UI; on the
+lock screen it only keeps its gsettings watchers, and its shell-theme write is deferred while
+locked (see "When writes happen" under Targets). With `["user"]` alone the shell disables it on
+lock and enables it on unlock, and enable re-applies every target, overwriting hand-set values.
+Verified headless (lock via `org.gnome.ScreenSaver.Lock`, unlock via
 `SetActive false`, `GetActive` confirmed both): with `unlock-dialog` the state stayed `ACTIVE`
 while locked, a `color-scheme` flip while locked was applied, and unlock wrote nothing; with
 `["user"]` the state was `INACTIVE` while locked and unlock rewrote a hand-set `icon-theme`.
@@ -301,6 +338,19 @@ gtk.css` and left the links. Schema-absent path (plain `gjs`, `GSETTINGS_BACKEND
 `GSETTINGS_SCHEMA_DIR` without the user-theme schema): `userThemesStatus()` =
 `{installed:false}` and the shell write returns `no-schema`; with the schema compiled only in
 `$XDG_DATA_HOME/gnome-shell/extensions/<uuid>/schemas` it is found and written.
+
+Record before act, corrupt record, lock deferral (39 checks, 0 failed; the 75 + 51 checks above
+and the lock checks re-run on the same build, 0 failed): with a regular file at
+`~/.local/state/user-theme-sync`, enabling the override created no `gtk-4.0` dir, left the file
+as it was, logged `cannot write the link record, nothing changed`, and `inspectLibadwaita`
+returned status `error`; with the state dir read-only, a theme switch left the link and the
+record unchanged; once writable, the links and record were written. A corrupt state file was
+removed (empty computed record) or rewritten with the computed record, and a file with junk
+entries was rewritten canonical without any link op. A `color-scheme` flip while locked applied
+`icon-theme` at once and left `name` unchanged with no new `JS ERROR`; after unlock `name` was
+written and User Themes logged `loading user theme` for it; across three lock cycles and an
+extension disable while locked the shell log had 0 `JS ERROR` (the build before this change
+logged 10, all `this._settings is null` from User Themes' `_changeTheme`).
 
 ## Roadmap (not built)
 
