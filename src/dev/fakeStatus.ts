@@ -15,6 +15,8 @@ export interface FakeEnv {
   /** The link record (~/.local/state/user-theme-sync/libadwaita-links.json) cannot be written. */
   recordUnwritable: boolean;
   muralInstalled: boolean;
+  /** openMural() throws. */
+  muralLaunchFails: boolean;
 }
 
 /**
@@ -70,7 +72,12 @@ export class FakeStatus implements PrefsStatus {
     this.notify('Fake: User Themes enabled');
   }
 
-  openMural(): void {
+  /** The context of the last openMural() call. */
+  launchContext: Gio.AppLaunchContext | null = null;
+
+  openMural(context: Gio.AppLaunchContext): void {
+    this.launchContext = context;
+    if (this.env.muralLaunchFails) throw new Error('Fake: launch failed');
     this.notify('Fake: would launch Mural');
   }
 

@@ -1,9 +1,11 @@
 // Checks of src/ui/page.ts under gjs with the fake catalog and status: no writes while building,
 // the Light/Dark toggle drives the theme groups and the embedded WallpaperEditor before and after
-// forced GC (ModeView lifetime), the Open Mural row, rows for values not in the catalog, and the
+// forced GC (ModeView lifetime), the Open Mural row (launch context, error toast), rows for values
+// not in the catalog, and the
 // User Themes banner. Run via `npm run check:gjs`
 // (scripts/gjs-check.sh: private broadway display). usage: page-check.js <schema dir>
 import Adw from 'gi://Adw';
+import Gdk from 'gi://Gdk?version=4.0';
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import Gtk from 'gi://Gtk?version=4.0';
@@ -38,10 +40,13 @@ function check(name: string, got: unknown, want: unknown): void {
 
 Adw.init();
 const ut = (p: Partial<UserThemesStatus>): UserThemesStatus => ({ installed: true, enabled: true, state: 'active', ...p });
-const status = new FakeStatus({ mode: 'dark', userThemes: ut({}), userGtkCss: false, recordUnwritable: false, muralInstalled: true }, settings, fakeCatalog);
+const status = new FakeStatus({
+  mode: 'dark', userThemes: ut({}), userGtkCss: false, recordUnwritable: false, muralInstalled: true, muralLaunchFails: false,
+}, settings, fakeCatalog);
 const signals = new SignalConnections();
 const page = buildPage(settings, fakeCatalog, status, settings.create_action(LIBADWAITA_ENABLED_KEY), signals);
-const win = new Adw.Window({ content: page });
+// Toasts go to the nearest Adw.ToastOverlay, as in Adw.PreferencesWindow.
+const win = new Adw.Window({ content: new Adw.ToastOverlay({ child: page }) });
 check('writes while building', writes, []);
 
 function walk(w: Gtk.Widget, out: Gtk.Widget[] = []): Gtk.Widget[] {
@@ -77,6 +82,15 @@ check('Open Mural: installed', muralRow().visible, true);
 status.update({ muralInstalled: false });
 check('Open Mural: not installed', muralRow().visible, false);
 status.update({ muralInstalled: true });
+const labels = () => walk(win).filter((w) => w instanceof Gtk.Label).map((l) => (l as Gtk.Label).label);
+muralRow().emit('activated');
+check('Open Mural: launch context', status.launchContext instanceof Gdk.AppLaunchContext, true);
+check('Open Mural: no toast', labels().filter((l) => l.startsWith('Cannot open Mural')), []);
+status.update({ muralLaunchFails: true });
+muralRow().emit('activated');
+while (GLib.MainContext.default().iteration(false));
+check('Open Mural: launch error toast', labels().filter((l) => l.startsWith('Cannot open Mural')), ['Cannot open Mural: Fake: launch failed']);
+status.update({ muralLaunchFails: false });
 
 const icons = row(0, 'Icons');
 const nIcons = fakeCatalog.list('icons').length;

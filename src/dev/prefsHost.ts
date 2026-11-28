@@ -5,7 +5,7 @@
 //
 // Flags: --style=light|dark  --user-themes=on|off|missing|failed  --libadwaita=on|off
 //        --conflict=on|off (user-owned ~/.config/gtk-4.0/gtk.css)  --error=on|off (link record not
-//        writable)  --mural=on|off  --size=WxH
+//        writable)  --mural=on|off  --mural-launch=ok|fail  --size=WxH
 // The wallpaper editor is Mural's and real: it reads and writes
 // $XDG_CONFIG_HOME/per-monitor-wallpaper/config.json (GLib.get_user_config_dir()).
 import Adw from 'gi://Adw';
@@ -68,6 +68,7 @@ const status = new FakeStatus(
     userGtkCss: flags.get('conflict') === 'on',
     recordUnwritable: flags.get('error') === 'on',
     muralInstalled: flags.get('mural') !== 'off',
+    muralLaunchFails: flags.get('mural-launch') === 'fail',
   },
   settings,
   fakeCatalog,
@@ -117,6 +118,7 @@ app.connect('activate', () => {
   window.add_action(boolAction('user-gtk-css', () => env().userGtkCss, (v) => status.update({ userGtkCss: v })));
   window.add_action(boolAction('record-unwritable', () => env().recordUnwritable, (v) => status.update({ recordUnwritable: v })));
   window.add_action(boolAction('mural-installed', () => env().muralInstalled, (v) => status.update({ muralInstalled: v })));
+  window.add_action(boolAction('mural-launch-fails', () => env().muralLaunchFails, (v) => status.update({ muralLaunchFails: v })));
 
   const signals = new SignalConnections();
   window.connect('close-request', () => {
@@ -133,6 +135,7 @@ app.connect('activate', () => {
   menu.append('User-owned ~/.config/gtk-4.0/gtk.css', 'win.user-gtk-css');
   menu.append('Link record not writable', 'win.record-unwritable');
   menu.append('Mural installed', 'win.mural-installed');
+  menu.append('Mural launch fails', 'win.mural-launch-fails');
   const mockMenu = new Gtk.MenuButton({
     icon_name: 'applications-engineering-symbolic',
     tooltip_text: 'Fake status',

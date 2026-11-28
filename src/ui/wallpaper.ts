@@ -1,4 +1,5 @@
 import Adw from 'gi://Adw';
+import Gtk from 'gi://Gtk?version=4.0';
 import { WallpaperEditor } from 'mural';
 import type { ModeView } from './modeView.js';
 import { MODE_LABEL } from './targets.js';
@@ -33,11 +34,21 @@ function wallpaperEditor(view: ModeView): Adw.PreferencesRow {
 /** Shown while the Mural app is installed. */
 function openMuralRow(status: PrefsStatus): Adw.ButtonRow {
   const open = new Adw.ButtonRow({ title: 'Open Mural', end_icon_name: 'adw-external-link-symbolic' });
-  open.connect('activated', () => status.openMural());
+  open.connect('activated', () => openMural(open, status));
   const sync = () => {
     open.visible = status.snapshot().muralInstalled;
   };
   sync();
   status.subscribe(sync);
   return open;
+}
+
+/** Launches Mural on `row`'s display; a failure shows a toast in the nearest Adw.ToastOverlay. */
+function openMural(row: Gtk.Widget, status: PrefsStatus): void {
+  try {
+    status.openMural(row.get_display().get_app_launch_context());
+  } catch (e) {
+    const overlay = row.get_ancestor(Adw.ToastOverlay.$gtype) as Adw.ToastOverlay | null;
+    overlay?.add_toast(new Adw.Toast({ title: `Cannot open Mural: ${(e as Error)?.message ?? e}`, use_markup: false }));
+  }
 }

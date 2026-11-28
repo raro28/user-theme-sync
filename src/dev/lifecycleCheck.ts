@@ -48,7 +48,7 @@ const alive = () => Object.fromEntries(KINDS.map((k) => [k, tracked.get(k)!.filt
 function fill(window: Adw.PreferencesWindow, settings: Gio.Settings): void {
   const status = new FakeStatus({
     mode: 'dark', userThemes: { installed: true, enabled: true, state: 'active' },
-    userGtkCss: false, recordUnwritable: false, muralInstalled: true,
+    userGtkCss: false, recordUnwritable: false, muralInstalled: true, muralLaunchFails: false,
   }, settings, fakeCatalog);
   addPage(window, settings, fakeCatalog, status, () => status.destroy());
 }
