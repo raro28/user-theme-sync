@@ -5,7 +5,8 @@
 //
 // Flags: --style=light|dark  --user-themes=on|off|missing|failed  --libadwaita=on|off
 //        --conflict=on|off (user-owned ~/.config/gtk-4.0/gtk.css)  --error=on|off (link record not
-//        writable)  --mural=on|off  --mural-launch=ok|fail  --size=WxH
+//        writable)  --pmw=on|off|missing|failed (Per-Monitor Wallpaper)  --mural=on|off
+//        --mural-launch=ok|fail  --size=WxH
 // The wallpaper editor is Mural's and real: it reads and writes
 // $XDG_CONFIG_HOME/per-monitor-wallpaper/config.json (GLib.get_user_config_dir()).
 import Adw from 'gi://Adw';
@@ -13,6 +14,7 @@ import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import Gtk from 'gi://Gtk?version=4.0';
 import { SignalConnections } from '../adapters/signals.js';
+import type { ExtensionStatus } from '../lib/extensions.js';
 import { LIBADWAITA_ENABLED_KEY } from '../lib/targets.js';
 import { buildPage } from '../ui/page.js';
 import { fakeCatalog } from './fakeCatalog.js';
@@ -56,15 +58,20 @@ for (const [key, value] of SEED) {
 
 const libadwaitaEnabled = settings.create_action(LIBADWAITA_ENABLED_KEY);
 
-const userThemes = flags.get('user-themes') ?? 'on';
+/** --user-themes / --pmw value as a fake extension status. */
+function extensionFlag(value = 'on'): ExtensionStatus {
+  return {
+    installed: value !== 'missing',
+    enabled: value === 'on' || value === 'failed',
+    state: value === 'on' ? 'active' : value === 'failed' ? 'failed' : 'inactive',
+  };
+}
+
 const status = new FakeStatus(
   {
     mode: flags.get('style') === 'dark' ? 'dark' : 'light',
-    userThemes: {
-      installed: userThemes !== 'missing',
-      enabled: userThemes === 'on' || userThemes === 'failed',
-      state: userThemes === 'on' ? 'active' : userThemes === 'failed' ? 'failed' : 'inactive',
-    },
+    userThemes: extensionFlag(flags.get('user-themes')),
+    perMonitorWallpaper: extensionFlag(flags.get('pmw')),
     userGtkCss: flags.get('conflict') === 'on',
     recordUnwritable: flags.get('error') === 'on',
     muralInstalled: flags.get('mural') !== 'off',
@@ -105,16 +112,18 @@ app.connect('activate', () => {
     status.update({ mode: v ? 'dark' : 'light' });
     applyStyle();
   }));
-  window.add_action(boolAction('user-themes-installed', () => env().userThemes.installed, (v) => {
-    const enabled = v && env().userThemes.enabled;
-    status.update({ userThemes: { installed: v, enabled, state: enabled ? 'active' : 'inactive' } });
-  }));
-  window.add_action(boolAction('user-themes-enabled', () => env().userThemes.enabled, (v) =>
-    status.update({ userThemes: { installed: v || env().userThemes.installed, enabled: v, state: v ? 'active' : 'inactive' } })));
-  window.add_action(boolAction('user-themes-failed', () => env().userThemes.state === 'failed', (v) => {
-    const ut = env().userThemes;
-    status.update({ userThemes: { ...ut, state: v ? 'failed' : ut.enabled ? 'active' : 'inactive' } });
-  }));
+  for (const [prefix, field] of [['user-themes', 'userThemes'], ['pmw', 'perMonitorWallpaper']] as const) {
+    window.add_action(boolAction(`${prefix}-installed`, () => env()[field].installed, (v) => {
+      const enabled = v && env()[field].enabled;
+      status.update({ [field]: { installed: v, enabled, state: enabled ? 'active' : 'inactive' } });
+    }));
+    window.add_action(boolAction(`${prefix}-enabled`, () => env()[field].enabled, (v) =>
+      status.update({ [field]: { installed: v || env()[field].installed, enabled: v, state: v ? 'active' : 'inactive' } })));
+    window.add_action(boolAction(`${prefix}-failed`, () => env()[field].state === 'failed', (v) => {
+      const s = env()[field];
+      status.update({ [field]: { ...s, state: v ? 'failed' : s.enabled ? 'active' : 'inactive' } });
+    }));
+  }
   window.add_action(boolAction('user-gtk-css', () => env().userGtkCss, (v) => status.update({ userGtkCss: v })));
   window.add_action(boolAction('record-unwritable', () => env().recordUnwritable, (v) => status.update({ recordUnwritable: v })));
   window.add_action(boolAction('mural-installed', () => env().muralInstalled, (v) => status.update({ muralInstalled: v })));
@@ -134,6 +143,9 @@ app.connect('activate', () => {
   menu.append('User Themes failed to load', 'win.user-themes-failed');
   menu.append('User-owned ~/.config/gtk-4.0/gtk.css', 'win.user-gtk-css');
   menu.append('Link record not writable', 'win.record-unwritable');
+  menu.append('Per-Monitor Wallpaper installed', 'win.pmw-installed');
+  menu.append('Per-Monitor Wallpaper enabled', 'win.pmw-enabled');
+  menu.append('Per-Monitor Wallpaper failed to load', 'win.pmw-failed');
   menu.append('Mural installed', 'win.mural-installed');
   menu.append('Mural launch fails', 'win.mural-launch-fails');
   const mockMenu = new Gtk.MenuButton({

@@ -44,10 +44,11 @@ const tracked = new Map<(typeof KINDS)[number], WeakRef<object>[]>(KINDS.map((k)
 const track = (kind: (typeof KINDS)[number], o: object) => tracked.get(kind)!.push(new WeakRef(o));
 const alive = () => Object.fromEntries(KINDS.map((k) => [k, tracked.get(k)!.filter((r) => r.deref() !== undefined).length]));
 
-/** src/prefs.ts fillPreferencesWindow with the fake status. */
-function fill(window: Adw.PreferencesWindow, settings: Gio.Settings): void {
+/** src/prefs.ts fillPreferencesWindow with the fake status; Per-Monitor Wallpaper missing on odd cycles. */
+function fill(window: Adw.PreferencesWindow, settings: Gio.Settings, i: number): void {
+  const ext = { installed: i % 2 === 0, enabled: i % 2 === 0, state: i % 2 === 0 ? 'active' : 'unknown' } as const;
   const status = new FakeStatus({
-    mode: 'dark', userThemes: { installed: true, enabled: true, state: 'active' },
+    mode: 'dark', userThemes: { installed: true, enabled: true, state: 'active' }, perMonitorWallpaper: ext,
     userGtkCss: false, recordUnwritable: false, muralInstalled: true, muralLaunchFails: false,
   }, settings, fakeCatalog);
   addPage(window, settings, fakeCatalog, status, () => status.destroy());
@@ -57,7 +58,7 @@ function fill(window: Adw.PreferencesWindow, settings: Gio.Settings): void {
 async function cycle(i: number): Promise<void> {
   const settings = new Gio.Settings({ settings_schema: schema!, backend: Gio.memory_settings_backend_new() });
   const window = new Adw.PreferencesWindow({ default_width: 640, default_height: 1000 });
-  fill(window, settings);
+  fill(window, settings, i);
   window.present();
   await sleep(300);
   const widgets = walk(window);

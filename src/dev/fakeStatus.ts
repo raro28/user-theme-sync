@@ -1,7 +1,7 @@
 import type Gio from 'gi://Gio';
 import type { StatusSnapshot } from '../adapters/status.js';
 import type { Catalog } from '../lib/catalog.js';
-import type { UserThemesStatus } from '../lib/extensions.js';
+import type { ExtensionStatus, UserThemesStatus } from '../lib/extensions.js';
 import type { Mode } from '../lib/scheme.js';
 import { LIBADWAITA_ENABLED_KEY, settingsKey } from '../lib/targets.js';
 import type { PrefsStatus } from '../ui/types.js';
@@ -10,6 +10,7 @@ import type { PrefsStatus } from '../ui/types.js';
 export interface FakeEnv {
   mode: Mode;
   userThemes: UserThemesStatus;
+  perMonitorWallpaper: ExtensionStatus;
   /** A user-owned ~/.config/gtk-4.0/gtk.css exists. */
   userGtkCss: boolean;
   /** The link record (~/.local/state/user-theme-sync/libadwaita-links.json) cannot be written. */
@@ -53,6 +54,7 @@ export class FakeStatus implements PrefsStatus {
     return {
       mode: this.env.mode,
       userThemes: { ...this.env.userThemes },
+      perMonitorWallpaper: { ...this.env.perMonitorWallpaper },
       libadwaita: this.libadwaita(),
       muralInstalled: this.env.muralInstalled,
     };

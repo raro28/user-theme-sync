@@ -12,8 +12,11 @@ export function extensionRunState(state: number | null): ExtensionRunState {
   return 'inactive';
 }
 
-export interface UserThemesStatus {
-  /** Schema `org.gnome.shell.extensions.user-theme` is installed (the shell target can be written). */
+export interface ExtensionStatus {
+  /**
+   * User Themes: schema `org.gnome.shell.extensions.user-theme` is installed (the shell target can
+   * be written). Per-Monitor Wallpaper: its `metadata.json` is installed.
+   */
   installed: boolean;
   /** UUID is in org.gnome.shell enabled-extensions and not in disabled-extensions. */
   enabled: boolean;
@@ -21,19 +24,31 @@ export interface UserThemesStatus {
   state: ExtensionRunState;
 }
 
-/**
- * Banner shown while the shell target is on and User Themes is not ACTIVE (the runtime writes the
- * shell theme only then). 'unknown' state (shell not reachable) trusts `enabled`.
- */
-export type UserThemesBannerKind = 'hidden' | 'not-installed' | 'failed' | 'disabled' | 'not-running';
+export type UserThemesStatus = ExtensionStatus;
 
-export function userThemesBannerKind(shellEnabled: boolean, s: UserThemesStatus): UserThemesBannerKind {
-  if (!shellEnabled) return 'hidden';
+/**
+ * Why an extension is not running, else 'ok' (ACTIVE). 'unknown' state (shell not reachable)
+ * trusts `enabled`.
+ */
+export type ExtensionProblem = 'ok' | 'not-installed' | 'failed' | 'disabled' | 'not-running';
+
+export function extensionProblem(s: ExtensionStatus): ExtensionProblem {
   if (!s.installed) return 'not-installed';
-  if (s.state === 'active') return 'hidden';
+  if (s.state === 'active') return 'ok';
   if (s.state === 'failed') return 'failed';
   if (!s.enabled) return 'disabled';
-  return s.state === 'unknown' ? 'hidden' : 'not-running';
+  return s.state === 'unknown' ? 'ok' : 'not-running';
+}
+
+/**
+ * Banner shown while the shell target is on and User Themes is not ACTIVE (the runtime writes the
+ * shell theme only then): its `extensionProblem`.
+ */
+export type UserThemesBannerKind = 'hidden' | Exclude<ExtensionProblem, 'ok'>;
+
+export function userThemesBannerKind(shellEnabled: boolean, s: UserThemesStatus): UserThemesBannerKind {
+  const problem = shellEnabled ? extensionProblem(s) : 'ok';
+  return problem === 'ok' ? 'hidden' : problem;
 }
 
 /**

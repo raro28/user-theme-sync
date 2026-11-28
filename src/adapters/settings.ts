@@ -1,13 +1,13 @@
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import type { TargetId } from '../lib/catalog.js';
-import { enableExtensionLists, type UserThemesStatus } from '../lib/extensions.js';
+import { enableExtensionLists, type ExtensionStatus } from '../lib/extensions.js';
 import type { SettingsSnapshot, TargetSettings, Write } from '../lib/plan.js';
 import { joinPath } from '../lib/paths.js';
 import { modeForScheme, type Mode } from '../lib/scheme.js';
 import {
-  COLOR_SCHEME_KEY, DISABLED_EXTENSIONS_KEY, ENABLED_EXTENSIONS_KEY, INTERFACE_SCHEMA, SHELL_SCHEMA, TARGET_IDS, USER_THEME_SCHEMA,
-  USER_THEME_UUID, settingsKey,
+  COLOR_SCHEME_KEY, DISABLED_EXTENSIONS_KEY, ENABLED_EXTENSIONS_KEY, INTERFACE_SCHEMA, PER_MONITOR_WALLPAPER_UUID, SHELL_SCHEMA, TARGET_IDS,
+  USER_THEME_SCHEMA, USER_THEME_UUID, settingsKey,
 } from '../lib/targets.js';
 
 /** Snapshot of this extension's target keys. */
@@ -46,13 +46,30 @@ export function lookupSchema(id: string, uuid?: string): Gio.SettingsSchema | nu
   return null;
 }
 
-/** User Themes' install and enable settings; `state` comes from the shell (prefs: `LiveStatus`). */
-export function userThemesStatus(): Omit<UserThemesStatus, 'state'> {
+/** `uuid` is in org.gnome.shell enabled-extensions and not in disabled-extensions. */
+function extensionEnabled(uuid: string): boolean {
   const shell = new Gio.Settings({ schema_id: SHELL_SCHEMA });
+  return shell.get_strv(ENABLED_EXTENSIONS_KEY).includes(uuid) && !shell.get_strv(DISABLED_EXTENSIONS_KEY).includes(uuid);
+}
+
+/** User Themes' install and enable settings; `state` comes from the shell (prefs: `LiveStatus`). */
+export function userThemesStatus(): Omit<ExtensionStatus, 'state'> {
   return {
     installed: lookupSchema(USER_THEME_SCHEMA, USER_THEME_UUID) !== null,
-    enabled: shell.get_strv(ENABLED_EXTENSIONS_KEY).includes(USER_THEME_UUID)
-      && !shell.get_strv(DISABLED_EXTENSIONS_KEY).includes(USER_THEME_UUID),
+    enabled: extensionEnabled(USER_THEME_UUID),
+  };
+}
+
+/**
+ * Per-Monitor Wallpaper's install and enable settings: installed when
+ * `gnome-shell/extensions/<uuid>/metadata.json` exists under $XDG_DATA_HOME or an $XDG_DATA_DIRS
+ * entry. `state` comes from the shell (prefs: `LiveStatus`).
+ */
+export function perMonitorWallpaperStatus(): Omit<ExtensionStatus, 'state'> {
+  return {
+    installed: [GLib.get_user_data_dir(), ...GLib.get_system_data_dirs()].some((data) => GLib.file_test(
+      joinPath(data, 'gnome-shell', 'extensions', PER_MONITOR_WALLPAPER_UUID, 'metadata.json'), GLib.FileTest.EXISTS)),
+    enabled: extensionEnabled(PER_MONITOR_WALLPAPER_UUID),
   };
 }
 
