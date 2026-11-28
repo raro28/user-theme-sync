@@ -10,17 +10,40 @@ target. `prefer-dark` is dark mode; `default` and `prefer-light` are light mode
 Target host: **Fedora 45, GNOME Shell 51.1** (`gtk4` 4.24.2, `libadwaita` 1.10.0, `gjs` 1.90.1,
 `glib2` 2.90.1). `metadata.json` pins `shell-version` to `51`.
 
-Status: scaffold. The extension and prefs are compiling stubs; no target is applied yet.
+Status: the extension applies all targets below (verified in a headless gnome-shell 51.1, see
+"Runtime verification"). The prefs page is a placeholder on `main`.
 
 ## Targets
 
-| Target | Written key | Settings keys (this extension) |
-|---|---|---|
-| GTK3 theme | `org.gnome.desktop.interface gtk-theme` | `gtk-theme-enabled`, `gtk-theme-light`, `gtk-theme-dark` |
-| Icon theme | `org.gnome.desktop.interface icon-theme` | `icon-theme-enabled`, `icon-theme-light`, `icon-theme-dark` |
-| Cursor theme | `org.gnome.desktop.interface cursor-theme` | `cursor-theme-enabled`, `cursor-theme-light`, `cursor-theme-dark` |
-| Shell theme | `org.gnome.shell.extensions.user-theme name` | `shell-theme-enabled`, `shell-theme-light`, `shell-theme-dark` |
-| Wallpaper | not written on a mode flip (see "Relationship to per-monitor-wallpaper and Mural") | — |
+`TargetId` (`src/lib/catalog.ts`) and key mapping (`src/lib/targets.ts`):
+
+| `TargetId` | UI label | Written key | Settings keys (this extension) |
+|---|---|---|---|
+| `gtk` | Legacy apps | `org.gnome.desktop.interface gtk-theme` | `gtk-theme-enabled`, `gtk-theme-light`, `gtk-theme-dark` |
+| `icons` | Icons | `org.gnome.desktop.interface icon-theme` | `icon-theme-enabled`, `icon-theme-light`, `icon-theme-dark` |
+| `cursor` | Cursor | `org.gnome.desktop.interface cursor-theme` | `cursor-theme-enabled`, `cursor-theme-light`, `cursor-theme-dark` |
+| `shell` | Shell | `org.gnome.shell.extensions.user-theme name` | `shell-theme-enabled`, `shell-theme-light`, `shell-theme-dark` |
+| — | libadwaita override | symlinks in `$XDG_CONFIG_HOME/gtk-4.0/` (see "libadwaita override") | `libadwaita-enabled`; theme from `gtk-theme-<mode>` |
+| — | Wallpaper | not written on a mode flip (see "Relationship to per-monitor-wallpaper and Mural") | — |
+
+When writes happen (`src/runtime/themeSync.ts`, routing in `effectOfKeyChange`,
+`src/lib/plan.ts`): on extension enable and on each `color-scheme` change, every enabled target's
+value for the active mode is written; a key already holding the value is not rewritten. An empty
+value is skipped for `gtk`, `icons`, `cursor` (unset) and written for `shell`, where `''` is the
+`Default` choice (`TargetSpec.emptyIsValue`; User Themes' `_changeTheme()` sets
+`Main.setThemeStylesheet(null)` for an empty name). A change of `<t>-enabled` or `<t>-<active mode>` re-applies target `t` at once;
+`<t>-<inactive mode>` writes nothing. `gtk-theme-<active mode>` and `libadwaita-enabled` re-sync
+the libadwaita links. Nothing else is written, so a hand-set `gtk-theme` stays until the next
+trigger. Extension disable writes nothing and leaves the links in place.
+
+The shell target is deferred while the screen is locked and, after unlock, until User Themes is
+`ACTIVE` again (`splitDeferred`, `src/lib/plan.ts`; `ThemeSync` watches `Main.sessionMode`
+`updated` and `Main.extensionManager` `extension-state-changed`, both disconnected in `stop()`).
+The deferred write then applies the active mode's value at that time. Reason: User Themes has
+`session-modes` `["user"]`, so the shell disables it on lock and re-enables it asynchronously
+after unlock; its `disable()` leaves its `changed::name` handler connected with `_settings` null,
+so a `name` write in that window logs `JS ERROR: TypeError: can't access property "get_string",
+this._settings is null`. The other targets and the libadwaita links are applied while locked.
 
 ## Chat format
 
@@ -41,8 +64,11 @@ proves the bundle compiles; it proves **nothing** about runtime behavior.
 - `src/lib/*` is **pure and node-testable** — the only code `npm test` covers.
 - `src/ui/*` (prefs widgets) is verifiable on this host without installing, via the
   standalone prefs host (see "Live-mock workflow").
-- `src/extension.ts` and its adapters run inside gnome-shell and need a **live GNOME 51
-  session** (install + one logout/login on Wayland). Say so when a change there is unverified.
+- `src/adapters/*` run under plain `gjs` (no shell needed); `src/extension.ts` and
+  `src/runtime/*` run inside gnome-shell. Both are verifiable on this host without installing,
+  in a headless gnome-shell on a private bus (see "Runtime verification"). Behavior in the
+  operator's real session (install + one logout/login on Wayland) is a separate claim; say so
+  when it is unverified.
 
 ## Architecture
 
@@ -50,11 +76,20 @@ Clean architecture: logic in `src/lib/`, thin adapters around it, entry points t
 The GUI connects to the backend and holds no logic.
 
 - `src/lib/` — pure logic. No `gi://` or `resource://` imports. Unit-tested
-  (`*.test.ts`, `node --test`).
-- Adapters — thin GSettings/Gio wrappers that read/write the keys in the Targets table and
-  feed `src/lib/`. None exist yet.
+  (`*.test.ts`, `node --test`). `scheme.ts` (mode), `targets.ts` (key mapping), `plan.ts`
+  (`planApply`, `effectOfKeyChange`, `splitDeferred`), `catalog.ts` (theme classification, `buildCatalog`),
+  `libadwaita.ts` (`planLinks` over the link record, record parse/serialize, `UNLINKED_ENTRIES`,
+  `intentRecord`, `opStillValid`, `settledRecord`, `stateFileChange`), `paths.ts` (search
+  paths, path normalization).
+- `src/adapters/` — thin Gio/GLib wrappers around `src/lib/`, shared by the shell and prefs
+  processes: Gio/GLib/GObject imports only. `fs.ts`, `env.ts` (GLib dirs), `catalog.ts`
+  (`loadCatalog`), `settings.ts` (`readSnapshot`, `currentMode`, `applyWrites`, `lookupSchema`,
+  `userThemesStatus`), `libadwaita.ts` (`inspectLibadwaita`, `syncLibadwaita`,
+  `libadwaitaStatus`).
+- `src/runtime/` — shell-process only. `themeSync.ts` (`ThemeSync`): signal wiring, the deferred shell
+  write while locked, and logging.
 - `src/extension.ts` — shell runtime entry (`Extension` from
-  `resource:///org/gnome/shell/extensions/extension.js`). Wiring only.
+  `resource:///org/gnome/shell/extensions/extension.js`). Wiring only: starts/stops `ThemeSync`.
 - `src/prefs.ts` — prefs-process entry (`ExtensionPreferences` from
   `resource:///org/gnome/Shell/Extensions/js/extensions/prefs.js`). Wiring only: adds the page
   from `src/ui/page.ts`.
@@ -69,9 +104,110 @@ esbuild bundles `src/extension.ts` and `src/prefs.ts` separately (ESM) with `gi:
 `GObject.registerClass` subclasses otherwise compile to field definitions that shadow GObject
 properties under gjs.
 
-ESLint (`no-restricted-imports`, `eslint.config.js`) enforces the layering: `src/lib/**` imports
-no `gi://*` or `resource://*`; `gi://Gtk`, `gi://Gdk`, `gi://Adw` are allowed only in `src/ui/**`,
-`src/prefs.ts`, `src/dev/**`.
+ESLint (`eslint.config.js`) enforces the layering with `no-restricted-imports`: `src/lib/**`
+imports no `gi://*` or `resource://*`; `src/adapters/**` imports only `gi://Gio`, `gi://GLib`,
+`gi://GObject` (with or without `?version=`) and no `resource://*`; `gi://Gtk`, `gi://Gdk`,
+`gi://Adw` are allowed only in `src/ui/**`, `src/prefs.ts`, `src/dev/**`; `src/ui/**` imports no
+`resource://*`; every file outside `src/ui/**`, `src/prefs.ts`, `src/dev/**` imports nothing from
+`src/ui/`. `no-restricted-syntax` rejects a dynamic `import('gi://Gtk|Gdk|Adw…')` outside
+`src/ui/**`, `src/prefs.ts`, `src/dev/**`. Flat config replaces a rule's options per file instead
+of merging them, so each block lists every restriction for its files.
+
+`tsconfig.json` includes `@girs/gjs/dom` for the GJS `console` and `TextDecoder` globals.
+
+## Theme catalog
+
+`loadCatalog()` (`src/adapters/catalog.ts`) scans the search paths synchronously and returns
+`Catalog.list(target): ThemeInfo[]` (`{ id, name, libadwaita? }`; `id` is the directory name and
+the value written). Search paths, highest priority first (`src/lib/paths.ts`): themes
+`~/.themes`, `$XDG_DATA_HOME/themes`, `$XDG_DATA_DIRS/themes` (the order of User Themes'
+`getThemeDirs()` in `util.js` on this host); icons `~/.icons`, `$XDG_DATA_HOME/icons`,
+`$XDG_DATA_DIRS/icons`. Per target, the first qualifying dir of an id wins.
+
+| Target | A dir qualifies when it has | Extra entries |
+|---|---|---|
+| `gtk` | `gtk-3.0/gtk.css` (`libadwaita: true` when some root has `<id>/gtk-4.0/gtk.css`) | built-ins `Adwaita`, `HighContrast` |
+| `shell` | `gnome-shell/gnome-shell.css` | `{ id: '', name: 'Default' }`, listed first |
+| `icons` | `index.theme` with a non-empty `[Icon Theme] Directories`/`ScaledDirectories` | `hicolor` excluded |
+| `cursor` | `cursors/` | — |
+
+`gtk-3.0/gtk.css` (rather than `gtk-3.0/`) excludes `/usr/share/themes/{Default,Emacs}`, which
+`gtk3` ships with only `gtk-3.0/gtk-keys.css`. The icon rule excludes `/usr/share/icons/default`
+(`Inherits=` only) and cursor-only themes. `hicolor` qualifies but is not listed
+(`EXCLUDED_ICON_THEMES`): it is the fallback theme icon themes inherit. `Hidden=true` is ignored: `/usr/share/icons/Adwaita`
+sets it. `name` is the unlocalized `Name` from `index.theme` (`[Icon Theme]`, else
+`[Desktop Entry]`, else `[X-GNOME-Metatheme]`), else the id. Lists are sorted by name
+(case-insensitive), then id.
+
+## libadwaita override
+
+Opt-in (`libadwaita-enabled`, default `false`). Theme: `gtk-theme-<active mode>`, independent of
+`gtk-theme-enabled`. The source is the first theme root holding `<theme>/gtk-4.0/gtk.css`; every
+top-level entry there except `UNLINKED_ENTRIES` (`linkableEntries`: `gtk-dark.css`, which GTK4
+does not load, see below; `settings.ini`, `bookmarks`, `servers`, which are user GTK config files)
+is symlinked (absolute target) from `$XDG_CONFIG_HOME/gtk-4.0/`, e.g. `gtk.css`, `assets`,
+`windows-assets`, `thumbnail.png` for WhiteSur. A WhiteSur-like theme with only `gtk.css` and
+`assets` linked made a libadwaita window with a header bar log 6 `Gtk-CRITICAL
+gtk_css_section_get_bytes: assertion 'section != NULL'` (its `-gtk-scaled(url("windows-assets/…"))`
+title buttons); with the full set linked, 0.
+
+Ownership is by record. `$XDG_STATE_HOME/user-theme-sync/libadwaita-links.json`
+(`GLib.get_user_state_dir()`, `libadwaitaStatePath()`) maps entry name → the absolute target this
+extension wrote (a string), or the old and new targets while a replace is in flight (an array). An
+entry is ours only if it is recorded and its `readlink` equals one of its recorded targets;
+anything else is foreign and is never removed or replaced, whatever it points at. A recorded entry
+that no longer matches is dropped from the record. `planLinks` (`src/lib/libadwaita.ts`) takes the
+record and returns the new one. `syncLibadwaita` (`src/adapters/libadwaita.ts`) does only I/O;
+every decision is in `src/lib/libadwaita.ts`:
+
+1. Record before act: when the plan has ops, the state file is first written with `intentRecord`
+   (previous record ∪ every link/replace target). If that write fails, no fs op runs and the
+   status is `error`. A crash or failed op at any later point therefore leaves only links the
+   next sync owns.
+2. Each op re-checks the entry right before acting (`opStillValid`: a link needs it absent;
+   remove/replace need `readlink` = the planned `expect`); a changed entry is skipped and logged.
+   A relink creates the symlink at a temp name in the same dir and renames it over the old link
+   (`Gio.File.move`, `OVERWRITE | NOFOLLOW_SYMLINKS`; verified: the temp's inode becomes the
+   link's, and a symlink to a directory is replaced, not followed).
+3. The state file is rewritten to `settledRecord` (from per-op outcomes; also when an op throws)
+   and deleted when that is empty. `stateFileChange` compares with the raw file contents, so an
+   unparseable or non-canonical file is rewritten after the sync; otherwise the file is written
+   only when it changes. With the override disabled, an empty record and no state file,
+   `syncLibadwaita` reads the state file and does nothing else.
+
+Known limitation: two gnome-shell processes sharing one `HOME` (for example a nested
+`--devkit` shell beside the session shell) can race the record: each reads, plans and writes it
+without a lock, so one's record can overwrite the other's (from the code; not reproduced).
+
+Status:
+
+- `disabled` — `libadwaita-enabled` false: recorded links are removed.
+- `unsupported` — enabled, theme empty or without `gtk-4.0/gtk.css`: recorded links are removed.
+- `conflict` — a foreign entry (file, directory, or unrecorded symlink, including one identical
+  to what would be written) occupies an entry the theme provides: nothing new is linked, recorded
+  links are removed, the occupant is untouched, the shell logs a warning.
+- `linked` — links match the theme.
+- `error` — `error` holds the message. From `syncLibadwaita`: the intent record could not be
+  written (nothing done), an op threw, or the final record could not be written. From
+  `inspectLibadwaita`: the plan has ops and `unwritableReason` (`src/adapters/fs.ts`) finds the
+  state path a directory or its nearest existing ancestor not a writable directory.
+
+Prefs reads the status via `libadwaitaStatus(settings)` or `inspectLibadwaita(theme, enabled)` (no
+side effects).
+
+Live reload, verified on this host (GTK 4.24.2, libadwaita 1.10.0) in the headless session with a
+gjs `Adw.Application` reporting `Gtk.Label.get_color()`:
+
+- A running libadwaita app does **not** reload `~/.config/gtk-4.0/gtk.css`. Its color stayed at
+  the value loaded at startup through: relinking `gtk.css` to another theme, rewriting the linked
+  file's contents in place, replacing the link by hand, setting `gtk-theme`, and
+  `color-scheme` flips (which the app did see: `AdwStyleManager.dark` toggled).
+- An app started after the change loads the current `gtk.css`. Running apps need a restart.
+- `~/.config/gtk-4.0/gtk-dark.css` is not loaded: in dark mode, with only `gtk-dark.css`
+  present, the label color equalled the no-user-CSS baseline; with both present, `gtk.css` won.
+  The dark variant comes from picking a dark theme as `gtk-theme-dark`.
+- `Gtk.Settings.gtk_theme_name` reads `Adwaita-empty` in the libadwaita app, so the `gtk` target
+  (`gtk-theme`) does not style libadwaita apps.
 
 ## Build & verify loop
 
@@ -111,16 +247,24 @@ Schema `org.gnome.shell.extensions.user-theme-sync`, path
 `/org/gnome/shell/extensions/user-theme-sync/`, source
 `schemas/org.gnome.shell.extensions.user-theme-sync.gschema.xml`. Per target:
 `<target>-enabled` (`b`, default `false`), `<target>-light` and `<target>-dark` (`s`, default
-`''`). Key names are in the Targets table. Renaming or retyping a key breaks existing users'
-settings; treat it as a breaking change.
+`''`). Plus `libadwaita-enabled` (`b`, default `false`). Key names are in the Targets table.
+Renaming or retyping a key breaks existing users' settings; treat it as a breaking change.
 
 ## Dependency on User Themes
 
 The shell theme target writes `org.gnome.shell.extensions.user-theme name`. That key belongs to
 GNOME's **User Themes** extension (`user-theme@gnome-shell-extensions.gcampax.github.com`;
 Fedora RPM `gnome-shell-extension-user-theme`, schema in `/usr/share/glib-2.0/schemas`), which
-loads the theme. It must be enabled for the shell theme to change; the prefs will warn when it
-is not (not implemented yet). This extension ships no stylesheet of its own.
+loads the theme from `~/.themes`, `$XDG_DATA_HOME/themes`, `$XDG_DATA_DIRS/themes`
+(`<name>/gnome-shell/gnome-shell.css`). It must be enabled for the shell theme to change. This
+extension ships no stylesheet of its own.
+
+The schema is looked up in the default schema source, then in
+`gnome-shell/extensions/<uuid>/schemas` under `$XDG_DATA_HOME` and each `$XDG_DATA_DIRS` entry
+(`lookupSchema`, `src/adapters/settings.ts`). When it is absent the shell write is skipped and
+logged. `userThemesStatus()` returns `{ installed, enabled }`: `installed` = schema found;
+`enabled` = UUID in `org.gnome.shell enabled-extensions` and not in `disabled-extensions`. The
+prefs warning that uses it is not on `main` yet.
 
 ## Relationship to per-monitor-wallpaper and Mural
 
@@ -143,13 +287,73 @@ that command exits 2 for a UUID the running shell has not loaded, so a first ins
 enabled by the script: log out and back in once, then run
 `gnome-extensions enable user-theme-sync@ekthor`.
 
+`metadata.json` sets `"session-modes": ["user", "unlock-dialog"]`. Justification: it is needed so
+that unlock does not re-apply every target over hand-set themes. The extension draws no UI; on the
+lock screen it only keeps its gsettings watchers, and its shell-theme write is deferred while
+locked (see "When writes happen" under Targets). With `["user"]` alone the shell disables it on
+lock and enables it on unlock, and enable re-applies every target, overwriting hand-set values.
+Verified headless (lock via `org.gnome.ScreenSaver.Lock`, unlock via
+`SetActive false`, `GetActive` confirmed both): with `unlock-dialog` the state stayed `ACTIVE`
+while locked, a `color-scheme` flip while locked was applied, and unlock wrote nothing; with
+`["user"]` the state was `INACTIVE` while locked and unlock rewrote a hand-set `icon-theme`.
+
 Nested testing: `gnome-shell --devkit` is listed in `gnome-shell --help` on this host and
 `mutter-devkit` 51.1 is installed (`rpm -q mutter-devkit`; `/usr/libexec/mutter-devkit`).
 Unverified: no devkit session has been run for this repo.
 
+## Runtime verification
+
+Method used on this host (scripts are scratch, not in the repo): `env -i` with `HOME`,
+`XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_CACHE_HOME`, `XDG_STATE_HOME`, `XDG_RUNTIME_DIR` set to
+throwaway dirs, then `dbus-run-session -- gnome-shell --headless --wayland --no-x11
+--virtual-monitor 640x480`. The private bus activates its own `dconf-service`, which writes
+`$XDG_CONFIG_HOME/dconf/user` under the throwaway HOME; the operator's dconf and
+`~/.config/gtk-4.0` are not touched (checked after the run). `dist/` is copied to
+`$XDG_DATA_HOME/gnome-shell/extensions/user-theme-sync@ekthor` and enabled through
+`org.gnome.shell enabled-extensions` before the shell starts; `gsettings --schemadir` drives this
+extension's keys and `gnome-extensions enable/disable` the extension. GTK test apps run in that
+session with `GDK_BACKEND=wayland WAYLAND_DISPLAY=wayland-0`; no window opens on the operator's
+display. `org.gnome.Shell.Eval` is not used.
+
+Verified with fake themes (75 checks, 0 failed): target keys and links on enable, on
+`prefer-dark`/`prefer-light`/`default`, on active-mode and inactive-mode edits, with an empty
+value, with a target disabled, with a hand-set `gtk-theme`, for a theme without `gtk-4.0`, for a
+regular-file and a foreign-symlink `gtk.css` conflict and its clearing, for
+`libadwaita-enabled` off/on beside a foreign `gtk-dark.css`, and across extension
+disable/enable. User Themes logged `loading user theme: <fake theme>/gnome-shell/gnome-shell.css`
+on each shell-target write.
+
+Link ownership, link set, `Default` shell (51 checks, 0 failed): user-made links (`gtk.css`
+absolute, `assets` relative, `gtk-dark.css` into another theme) with all settings at defaults
+were untouched (names, inodes, mtimes) across enable, three `color-scheme` flips and extension
+disable/enable, and no state file was created; with the override then enabled, for a different
+theme and for the theme the user's links point at, the status was `conflict` and the links stayed;
+a WhiteSur-like fake theme linked every entry but `gtk-dark.css` and recorded them, a header-bar
+app logged 0 `gtk_css_section_get_bytes` criticals (6 with only `gtk.css` + `assets`); a theme
+switch replaced `gtk.css`, removed the rest, left no temp file and updated the record; a user's
+replacement of a recorded link was left alone and dropped from the record; `shell-theme-dark ''`
+wrote `name ''` in dark; `hicolor` was absent from the icon list. The same pre-existing-links
+probe against `/usr/share/themes/WhiteSur-Light-blue` logged `not ours, left untouched: assets,
+gtk.css` and left the links. Schema-absent path (plain `gjs`, `GSETTINGS_BACKEND=memory`,
+`GSETTINGS_SCHEMA_DIR` without the user-theme schema): `userThemesStatus()` =
+`{installed:false}` and the shell write returns `no-schema`; with the schema compiled only in
+`$XDG_DATA_HOME/gnome-shell/extensions/<uuid>/schemas` it is found and written.
+
+Record before act, corrupt record, lock deferral (39 checks, 0 failed; the 75 + 51 checks above
+and the lock checks re-run on the same build, 0 failed): with a regular file at
+`~/.local/state/user-theme-sync`, enabling the override created no `gtk-4.0` dir, left the file
+as it was, logged `cannot write the link record, nothing changed`, and `inspectLibadwaita`
+returned status `error`; with the state dir read-only, a theme switch left the link and the
+record unchanged; once writable, the links and record were written. A corrupt state file was
+removed (empty computed record) or rewritten with the computed record, and a file with junk
+entries was rewritten canonical without any link op. A `color-scheme` flip while locked applied
+`icon-theme` at once and left `name` unchanged with no new `JS ERROR`; after unlock `name` was
+written and User Themes logged `loading user theme` for it; across three lock cycles and an
+extension disable while locked the shell log had 0 `JS ERROR` (the build before this change
+logged 10, all `this._settings is null` from User Themes' `_changeTheme`).
+
 ## Roadmap (not built)
 
-- GTK4/libadwaita CSS override per mode.
 - Per-mode accent color.
 - Shared config package between Mural and per-monitor-wallpaper.
 - RPM spec, in `~/Projects/rpm-specs` (deferred).

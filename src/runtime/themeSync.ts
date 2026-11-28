@@ -1,0 +1,102 @@
+import Gio from 'gi://Gio';
+import * as Main from 'resource:///org/gnome/shell/ui/main.js';
+import { syncLibadwaita } from '../adapters/libadwaita.js';
+import { applyWrites, currentMode, readSnapshot, userThemesStatus } from '../adapters/settings.js';
+import type { TargetId } from '../lib/catalog.js';
+import { effectOfKeyChange, planApply, splitDeferred } from '../lib/plan.js';
+import { COLOR_SCHEME_KEY, INTERFACE_SCHEMA, LIBADWAITA_ENABLED_KEY, TARGET_IDS, USER_THEME_UUID, settingsKey } from '../lib/targets.js';
+
+const TAG = '[user-theme-sync]';
+
+/** `Main.sessionMode.isLocked`; @girs/gnome-shell 51's SessionMode fields interface does not merge into the generic class. */
+const isLocked = (): boolean => (Main.sessionMode as unknown as { isLocked: boolean }).isLocked;
+
+/** ExtensionState ACTIVE, ERROR, OUT_OF_DATE in GNOME 51 misc/extensionUtils.js (@girs 51 has older names). */
+const SETTLED_STATES: readonly number[] = [1, 3, 4];
+
+/** User Themes is active, or will not become active (absent, failed, or not enabled). */
+function userThemesSettled(): boolean {
+  const ext = Main.extensionManager.lookup(USER_THEME_UUID) as { state: number } | undefined;
+  return !ext || SETTLED_STATES.includes(ext.state) || !userThemesStatus().enabled;
+}
+
+/**
+ * Applies the active mode's values on start, on each color-scheme change, and when one of this
+ * extension's keys that affects the active mode changes. While the screen is locked, and after
+ * unlock until User Themes is active again, the shell target is deferred; it is applied for the
+ * then-active mode once User Themes is active.
+ */
+export class ThemeSync {
+  private readonly iface = new Gio.Settings({ schema_id: INTERFACE_SCHEMA });
+  private readonly ids: number[] = [];
+  private ifaceId = 0;
+  private sessionId = 0;
+  private extStateId = 0;
+  private readonly deferred = new Set<TargetId>();
+
+  constructor(private readonly settings: Gio.Settings) {}
+
+  start(): void {
+    this.ifaceId = this.iface.connect(`changed::${COLOR_SCHEME_KEY}`, () => this.apply(TARGET_IDS, true));
+    this.ids.push(this.settings.connect('changed', (_s: Gio.Settings, key: string) => {
+      const effect = effectOfKeyChange(key, currentMode(this.iface));
+      this.apply(effect.targets, effect.libadwaita);
+    }));
+    this.sessionId = Main.sessionMode.connect('updated', () => this.flushDeferred());
+    this.extStateId = Main.extensionManager.connect('extension-state-changed', (_m, ext) => {
+      if (ext.uuid === USER_THEME_UUID) this.flushDeferred();
+    });
+    this.apply(TARGET_IDS, true);
+  }
+
+  stop(): void {
+    if (this.ifaceId) this.iface.disconnect(this.ifaceId);
+    this.ifaceId = 0;
+    if (this.sessionId) Main.sessionMode.disconnect(this.sessionId);
+    this.sessionId = 0;
+    if (this.extStateId) Main.extensionManager.disconnect(this.extStateId);
+    this.extStateId = 0;
+    this.deferred.clear();
+    for (const id of this.ids.splice(0)) this.settings.disconnect(id);
+  }
+
+  private holdShell(): boolean {
+    return isLocked() || !userThemesSettled();
+  }
+
+  private flushDeferred(): void {
+    if (this.deferred.size === 0 || this.holdShell()) return;
+    const targets = [...this.deferred];
+    this.deferred.clear();
+    this.apply(targets, false);
+  }
+
+  private apply(targets: readonly TargetId[], libadwaita: boolean): void {
+    const mode = currentMode(this.iface);
+    try {
+      const { now, deferred } = splitDeferred(targets, targets.some(t => t === 'shell') && this.holdShell());
+      for (const t of deferred) {
+        if (!this.deferred.has(t)) console.log(`${TAG} ${t}: deferred until unlocked and User Themes is active`);
+        this.deferred.add(t);
+      }
+      for (const { write, result } of applyWrites(planApply(mode, readSnapshot(this.settings), now))) {
+        if (result === 'no-schema') console.warn(`${TAG} ${write.target}: schema ${write.schema} not installed; skipped`);
+        else if (result === 'written') console.log(`${TAG} ${mode}: ${write.schema} ${write.key}=${write.value}`);
+      }
+    } catch (e) {
+      console.error(`${TAG} apply failed: ${e}`);
+    }
+    if (!libadwaita) return;
+    try {
+      const plan = syncLibadwaita(this.settings.get_string(settingsKey('gtk', mode)), this.settings.get_boolean(LIBADWAITA_ENABLED_KEY));
+      if (plan.status === 'error') console.error(`${TAG} libadwaita: ${plan.error}`);
+      if (plan.conflicts.length > 0) console.warn(`${TAG} libadwaita: not ours, left untouched: ${plan.conflicts.join(', ')}`);
+      plan.ops.forEach((op, i) => {
+        if (plan.outcomes[i] === 'skipped') console.warn(`${TAG} libadwaita: changed since planning, left untouched: ${op.path}`);
+        else if (plan.outcomes[i] === 'done') console.log(`${TAG} libadwaita: ${op.op} ${op.path}${op.op === 'remove' ? '' : ` -> ${op.target}`}`);
+      });
+    } catch (e) {
+      console.error(`${TAG} libadwaita sync failed: ${e}`);
+    }
+  }
+}

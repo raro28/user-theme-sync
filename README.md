@@ -5,6 +5,11 @@ per-mode (light/dark) GTK3 theme, icon theme, cursor theme, and shell theme.
 
 The shell theme is applied through GNOME's **User Themes** extension, which must be enabled.
 
+Optional libadwaita override (off by default): symlinks the GTK theme's `gtk-4.0/` entries into
+`~/.config/gtk-4.0/`. Only links the extension created, recorded in
+`~/.local/state/user-theme-sync/libadwaita-links.json`, are ever replaced or removed; existing
+files and links there are left untouched. Running libadwaita apps pick up a change on restart.
+
 Status: work in progress.
 
 ## Install

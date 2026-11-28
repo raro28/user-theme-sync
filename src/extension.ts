@@ -1,14 +1,16 @@
-import type Gio from 'gi://Gio';
 import { Extension } from 'resource:///org/gnome/shell/extensions/extension.js';
+import { ThemeSync } from './runtime/themeSync.js';
 
 export default class UserThemeSyncExtension extends Extension {
-  private settings: Gio.Settings | null = null;
+  private sync: ThemeSync | null = null;
 
   enable(): void {
-    this.settings = this.getSettings();
+    this.sync = new ThemeSync(this.getSettings());
+    this.sync.start();
   }
 
   disable(): void {
-    this.settings = null;
+    this.sync?.stop();
+    this.sync = null;
   }
 }

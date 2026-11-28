@@ -56,5 +56,11 @@
       <default>''</default>
       <summary>Shell theme for dark mode</summary>
     </key>
+
+    <!-- libadwaita override: links $XDG_CONFIG_HOME/gtk-4.0/{gtk.css,gtk-dark.css,assets} into the gtk-theme-<mode> theme's gtk-4.0/ -->
+    <key name="libadwaita-enabled" type="b">
+      <default>false</default>
+      <summary>Link the GTK theme's gtk-4.0 stylesheet into ~/.config/gtk-4.0</summary>
+    </key>
   </schema>
 </schemalist>
