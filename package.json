@@ -1,0 +1,34 @@
+{
+  "name": "user-theme-sync",
+  "version": "0.1.0",
+  "description": "GNOME Shell extension: switch GTK, icon, cursor, shell themes with dark mode",
+  "type": "module",
+  "private": true,
+  "license": "GPL-3.0-or-later",
+  "scripts": {
+    "build": "rm -rf dist && esbuild src/extension.ts src/prefs.ts --bundle --format=esm --outdir=dist '--external:gi://*' '--external:resource://*' && cp src/metadata.json dist/ && mkdir -p dist/schemas && cp schemas/*.gschema.xml dist/schemas/ && glib-compile-schemas --strict dist/schemas",
+    "check": "tsc --noEmit && tsc --noEmit -p tsconfig.test.json",
+    "lint": "eslint src",
+    "test": "rm -rf .test-build && esbuild src/lib/*.test.ts --bundle --format=esm --platform=node --outdir=.test-build && node --test '.test-build/*.js'",
+    "prefs:build": "npm run build && esbuild src/dev/prefsHost.ts --bundle --format=esm --outfile=.dev-build/prefs-host.js '--external:gi://*'",
+    "prefs:host": "npm run prefs:build && gjs -m .dev-build/prefs-host.js"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@girs/adw-1": "^5.6.0",
+    "@girs/gio-2.0": "^5.6.0",
+    "@girs/gjs": "^5.6.0",
+    "@girs/glib-2.0": "^5.6.0",
+    "@girs/gnome-shell": "^51.0.1",
+    "@girs/gobject-2.0": "^5.6.0",
+    "@girs/gtk-4.0": "^5.6.0",
+    "@types/node": "^22.20.7",
+    "esbuild": "^0.28.1",
+    "eslint": "^10.15.0",
+    "typescript": "^5.6.0",
+    "typescript-eslint": "^8.72.2"
+  },
+  "overrides": {
+    "minimatch": "^11.0.1"
+  }
+}
