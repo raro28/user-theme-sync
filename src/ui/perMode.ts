@@ -4,6 +4,7 @@ import GObject from 'gi://GObject';
 import Gtk from 'gi://Gtk?version=4.0';
 import type { SignalConnections } from '../adapters/signals.js';
 import type { Catalog } from '../lib/catalog.js';
+import { themeChoices } from '../lib/choices.js';
 import type { Mode } from '../lib/scheme.js';
 import { settingsKey } from '../lib/targets.js';
 import { bindThemeKey, nameExpression, themeModel } from './bind.js';
@@ -50,7 +51,7 @@ export function perModeGroups(
       description: `Applied while the system style is ${MODE_LABEL[mode].toLowerCase()}.`,
     });
     for (const t of TARGETS) {
-      const themes = catalog.list(t.id);
+      const themes = themeChoices(t.id, catalog.list(t.id));
       const row = new Adw.ComboRow({
         title: t.title,
         subtitle: t.subtitle,

@@ -81,7 +81,7 @@ The GUI connects to the backend and holds no logic.
   (`planApply`, `effectOfKeyChange`, `splitDeferred`), `catalog.ts` (theme classification, `buildCatalog`),
   `libadwaita.ts` (`planLinks` over the link record, record parse/serialize, `UNLINKED_ENTRIES`,
   `intentRecord`, `opStillValid`, `settledRecord`, `stateFileChange`), `paths.ts` (search
-  paths, path normalization).
+  paths, path normalization), `choices.ts` (`themeChoices`, the items of a per-mode theme row).
 - `src/adapters/` — thin Gio/GLib wrappers around `src/lib/`, shared by the shell and prefs
   processes: Gio/GLib/GObject imports only. `fs.ts`, `env.ts` (GLib dirs), `catalog.ts`
   (`loadCatalog`), `settings.ts` (`readSnapshot`, `currentMode`, `applyWrites`, `lookupSchema`,
@@ -146,6 +146,11 @@ the value written). Search paths, highest priority first (`src/lib/paths.ts`): t
 sets it. `name` is the unlocalized `Name` from `index.theme` (`[Icon Theme]`, else
 `[Desktop Entry]`, else `[X-GNOME-Metatheme]`), else the id. Lists are sorted by name
 (case-insensitive), then id.
+
+A per-mode row in prefs lists `themeChoices(target, catalog.list(target))` (`src/lib/choices.ts`),
+with the `''` item first: `Don’t change` (`DONT_CHANGE`) for `gtk`, `icons`, `cursor`, and
+`Default` for `shell` (no `Don’t change` there: `''` is a value it writes). The row selects the `''`
+item while the key is `''`; picking it writes `''`.
 
 ## libadwaita override
 
@@ -415,6 +420,11 @@ shell, clicking the close button of a focused window (also an `Adw.PreferencesWi
 gjs script) aborts mutter: `meta_window_unmanage: assertion failed:
 (window->display->focus_window != window)`; activating another window first, then `delete()` on
 the prefs window, closes it.
+
+Prefs follow-ups (same setup): with `''` keys the Legacy apps, Icons and Cursor rows showed
+`Don’t change` and the Shell row `Default`; the Icons list started with `Don’t change`, the Shell
+list with `Default` and had no `Don’t change`; picking `Don’t change` on Icons set
+`icon-theme-light` from `FakeIconsL` to `''`.
 
 ## Roadmap (not built)
 
