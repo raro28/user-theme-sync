@@ -11,6 +11,7 @@ import type { PrefsStatus } from './ui/types.js';
 export default class UserThemeSyncPreferences extends ExtensionPreferences {
   async fillPreferencesWindow(window: Adw.PreferencesWindow): Promise<void> {
     const settings = this.getSettings();
+    const catalog = loadCatalog();
     const live = new LiveStatus(settings);
     const status: PrefsStatus = {
       snapshot: () => live.snapshot(),
@@ -18,7 +19,13 @@ export default class UserThemeSyncPreferences extends ExtensionPreferences {
       enableUserThemes,
     };
     const signals = new SignalConnections();
-    window.add(buildPage(settings, loadCatalog(), status, settings.create_action(LIBADWAITA_ENABLED_KEY), signals));
+    try {
+      window.add(buildPage(settings, catalog, status, settings.create_action(LIBADWAITA_ENABLED_KEY), signals));
+    } catch (e) {
+      signals.disconnectAll();
+      live.destroy();
+      throw e;
+    }
     window.connect('close-request', () => {
       signals.disconnectAll();
       live.destroy();
