@@ -1,12 +1,11 @@
 import Adw from 'gi://Adw';
 import type Gio from 'gi://Gio';
 import { libadwaitaGroup } from './libadwaita.js';
+import { ModeView } from './modeView.js';
 import { modeSwitcherGroup, perModeGroups } from './perMode.js';
-import { sideBySideGroup } from './sideBySide.js';
 import { installStyle } from './style.js';
 import { enabledKey, targetMeta } from './targets.js';
 import type { Catalog, PageOptions, PrefsStatus } from './types.js';
-import { ModeView } from './modeView.js';
 import { wallpaperGroup } from './wallpaper.js';
 
 /**
@@ -17,22 +16,17 @@ export function buildPage(
   settings: Gio.Settings,
   catalog: Catalog,
   status: PrefsStatus,
-  options: PageOptions = { variant: 'a' },
+  options: PageOptions = {},
 ): Adw.PreferencesPage {
   installStyle();
   const page = new Adw.PreferencesPage({ title: 'Themes', icon_name: 'applications-graphics-symbolic' });
   page.banner = userThemesBanner(settings, status);
 
-  // Variant A shows both modes at once; the mode-dependent parts follow the system mode.
-  // Variant B edits one mode, picked with a toggle group that starts on the system mode.
-  const view = new ModeView(status.snapshot().mode);
-  if (options.variant === 'a') {
-    status.subscribe(() => view.set(status.snapshot().mode));
-    page.add(sideBySideGroup(settings, catalog));
-  } else {
-    page.add(modeSwitcherGroup(status, view));
-    for (const group of perModeGroups(settings, catalog, view)) page.add(group);
-  }
+  // One mode is edited at a time, picked with the toggle group; it starts on the system mode.
+  const view = new ModeView();
+  view.mode = status.snapshot().mode;
+  page.add(modeSwitcherGroup(status, view));
+  for (const group of perModeGroups(settings, catalog, view)) page.add(group);
   page.add(libadwaitaGroup(settings, catalog, status, options, view));
   page.add(wallpaperGroup(status, view));
   return page;

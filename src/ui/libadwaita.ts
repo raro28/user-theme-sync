@@ -10,8 +10,8 @@ import type { Catalog, PageOptions, PrefsStatus } from './types.js';
 const GTK4_CONFIG = '~/.config/gtk-4.0';
 
 /**
- * Opt-in libadwaita override following each mode's Legacy apps theme. Variant A lists both
- * modes; variant B only the viewed one.
+ * Opt-in libadwaita override following each mode's Legacy apps theme; shows the Legacy apps
+ * theme of the mode being edited.
  */
 export function libadwaitaGroup(
   settings: Gio.Settings,
@@ -57,11 +57,9 @@ export function libadwaitaGroup(
   syncStatus();
   status.subscribe(syncStatus);
 
-  if (options.variant === 'b') {
-    view.watch((m) => {
-      for (const { mode, row } of support) row.visible = mode === m;
-    });
-  }
+  view.watch((m) => {
+    for (const { mode, row } of support) row.visible = mode === m;
+  });
   return group;
 }
 

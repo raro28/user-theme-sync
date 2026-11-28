@@ -1,16 +1,15 @@
 // Standalone gjs host for the preferences page: runs src/ui/page.ts in an Adw.ApplicationWindow
 // without installing the extension. Settings use an in-memory backend over the schema compiled
-// into dist/schemas, so nothing is written to dconf. Catalog and status are fakes; the header bar
-// switches layout variant and the menu flips fake status. Run via `npm run prefs:host`.
+// into dist/schemas, so nothing is written to dconf. Catalog and status are fakes; the header-bar
+// menu flips fake status. Run via `npm run prefs:host`.
 //
-// Flags: --variant=a|b  --style=light|dark  --user-themes=on|off|missing  --libadwaita=on|off
+// Flags: --style=light|dark  --user-themes=on|off|missing  --libadwaita=on|off
 //        --conflict=on|off (user-owned ~/.config/gtk-4.0/gtk.css)  --size=WxH
 import Adw from 'gi://Adw';
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import Gtk from 'gi://Gtk?version=4.0';
 import { buildPage } from '../ui/page.js';
-import type { Variant } from '../ui/types.js';
 import { fakeCatalog } from './fakeCatalog.js';
 import { FakeStatus } from './fakeStatus.js';
 
@@ -23,10 +22,8 @@ declare global {
 
 const SCHEMA_ID = 'org.gnome.shell.extensions.user-theme-sync';
 const LIBADWAITA_KEY = 'libadwaita-enabled';
-const VARIANT_TITLE: Record<Variant, string> = { a: 'Variant A: side by side', b: 'Variant B: per mode' };
 
 const flags = new Map(ARGV.map((a) => a.replace(/^--/, '').split('=') as [string, string]));
-const variant: Variant = flags.get('variant') === 'b' ? 'b' : 'a';
 const [width, height] = (flags.get('size') ?? '640x820').split('x').map(Number);
 
 const [hostFile] = GLib.filename_from_uri(import.meta.url);
@@ -111,22 +108,7 @@ app.connect('activate', () => {
     status.update({ userThemes: { installed: v || env().userThemes.installed, enabled: v } })));
   window.add_action(boolAction('user-gtk-css', () => env().userGtkCss, (v) => status.update({ userGtkCss: v })));
 
-  const stack = new Gtk.Stack({ transition_type: Gtk.StackTransitionType.CROSSFADE });
-  for (const v of ['a', 'b'] as Variant[]) {
-    stack.add_named(buildPage(settings, fakeCatalog, status, { variant: v, libadwaitaEnabled }), v);
-  }
-  stack.visible_child_name = variant;
-
-  const title = new Adw.WindowTitle({ title: 'User Theme Sync', subtitle: VARIANT_TITLE[variant] });
-  const variants = new Adw.ToggleGroup({ tooltip_text: 'Layout variant' });
-  variants.add(new Adw.Toggle({ name: 'a', label: 'A', tooltip: VARIANT_TITLE.a }));
-  variants.add(new Adw.Toggle({ name: 'b', label: 'B', tooltip: VARIANT_TITLE.b }));
-  variants.active_name = variant;
-  variants.connect('notify::active-name', () => {
-    const v = variants.active_name as Variant;
-    stack.visible_child_name = v;
-    title.subtitle = VARIANT_TITLE[v];
-  });
+  const page = buildPage(settings, fakeCatalog, status, { libadwaitaEnabled });
 
   const menu = new Gio.Menu();
   menu.append('Dark style (system)', 'win.dark');
@@ -139,11 +121,10 @@ app.connect('activate', () => {
     menu_model: menu,
   });
 
-  const header = new Adw.HeaderBar({ title_widget: title });
-  header.pack_start(variants);
+  const header = new Adw.HeaderBar();
   header.pack_end(mockMenu);
 
-  const toasts = new Adw.ToastOverlay({ child: stack });
+  const toasts = new Adw.ToastOverlay({ child: page });
   status.notify = (message) => toasts.add_toast(new Adw.Toast({ title: message, timeout: 2 }));
 
   const view = new Adw.ToolbarView({ content: toasts });

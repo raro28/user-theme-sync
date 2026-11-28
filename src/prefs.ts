@@ -18,6 +18,6 @@ const STATIC_STATUS: PrefsStatus = {
 
 export default class UserThemeSyncPreferences extends ExtensionPreferences {
   async fillPreferencesWindow(window: Adw.PreferencesWindow): Promise<void> {
-    window.add(buildPage(this.getSettings(), EMPTY_CATALOG, STATIC_STATUS, { variant: 'a' }));
+    window.add(buildPage(this.getSettings(), EMPTY_CATALOG, STATIC_STATUS));
   }
 }

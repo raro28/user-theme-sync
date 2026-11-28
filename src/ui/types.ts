@@ -36,10 +36,7 @@ export interface PrefsStatus {
   openMural(): void;
 }
 
-export type Variant = 'a' | 'b';
-
 export interface PageOptions {
-  variant: Variant;
   /**
    * Boolean action for `libadwaita-enabled` (added to the schema on feat/backend). Pass
    * `settings.create_action('libadwaita-enabled')`. Unset: the switch is insensitive.

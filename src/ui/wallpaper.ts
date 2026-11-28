@@ -10,12 +10,14 @@ const MONITORS = [
   { label: '2', width: 128, height: 80 },
 ];
 
-export function wallpaperGroup(status: PrefsStatus, view: ModeView): Adw.PreferencesGroup {
-  const group = new Adw.PreferencesGroup({
-    title: 'Wallpaper',
-    description: 'Per-monitor wallpapers for each style are set in Mural.',
-  });
-
+/**
+ * The wallpaper editor for the mode `view` presents. Swapping in Mural's WallpaperEditor
+ * (`show-mode-toggle=false`) replaces this function's body with:
+ *   const editor = new WallpaperEditor({ show_mode_toggle: false });
+ *   view.bind_property('mode', editor, 'mode', GObject.BindingFlags.SYNC_CREATE);
+ *   return editor;
+ */
+function wallpaperEditor(view: ModeView): Gtk.Widget {
   const content = new Gtk.Box({ orientation: Gtk.Orientation.VERTICAL, spacing: 12, margin_bottom: 12 });
   const arrangement = new Gtk.Box({ spacing: 10, halign: Gtk.Align.CENTER, css_classes: ['uts-arrangement'] });
   const tiles = MONITORS.map((m) => {
@@ -29,16 +31,22 @@ export function wallpaperGroup(status: PrefsStatus, view: ModeView): Adw.Prefere
   content.append(arrangement);
   content.append(hint);
 
-  const row = new Adw.PreferencesRow({ activatable: false, focusable: false, child: content });
-  group.add(row);
-
-  const open = new Adw.ButtonRow({ title: 'Open Mural', end_icon_name: 'adw-external-link-symbolic' });
-  open.connect('activated', () => status.openMural());
-  group.add(open);
-
   view.watch((mode) => {
     for (const tile of tiles) tile.css_classes = ['uts-monitor', mode];
     hint.label = `${MODE_LABEL[mode]} style wallpapers. Mural's arrangement and picker will be embedded here.`;
   });
+  return new Adw.PreferencesRow({ activatable: false, focusable: false, child: content });
+}
+
+export function wallpaperGroup(status: PrefsStatus, view: ModeView): Adw.PreferencesGroup {
+  const group = new Adw.PreferencesGroup({
+    title: 'Wallpaper',
+    description: 'Per-monitor wallpapers for each style are set in Mural.',
+  });
+  group.add(wallpaperEditor(view));
+
+  const open = new Adw.ButtonRow({ title: 'Open Mural', end_icon_name: 'adw-external-link-symbolic' });
+  open.connect('activated', () => status.openMural());
+  group.add(open);
   return group;
 }

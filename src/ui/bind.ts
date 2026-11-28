@@ -3,10 +3,9 @@ import GLib from 'gi://GLib';
 import GObject from 'gi://GObject';
 import type Gio from 'gi://Gio';
 import Gtk from 'gi://Gtk?version=4.0';
-import Pango from 'gi://Pango';
 import type { ThemeInfo } from './types.js';
 
-type Selectable = Gtk.DropDown | Adw.ComboRow;
+type Selectable = Adw.ComboRow;
 
 export function themeModel(themes: ThemeInfo[]): Gtk.StringList {
   return Gtk.StringList.new(themes.map((t) => t.name));
@@ -48,44 +47,4 @@ export function bindBoolAction(row: Adw.SwitchRow, action: Gio.Action | undefine
   row.connect('notify::active', () => {
     if (row.active !== (action.state?.get_boolean() ?? false)) action.change_state(GLib.Variant.new_boolean(row.active));
   });
-}
-
-function asListItem(obj: GObject.Object): Gtk.ListItem {
-  return obj as Gtk.ListItem;
-}
-
-/** Button face of a dropdown: mode icon and the selected name, fixed width so columns align. */
-export function iconLabelFactory(iconName: string, chars: number): Gtk.ListItemFactory {
-  const f = new Gtk.SignalListItemFactory();
-  f.connect('setup', (_f, obj) => {
-    const box = new Gtk.Box({ spacing: 6 });
-    box.append(new Gtk.Image({ icon_name: iconName }));
-    box.append(new Gtk.Label({ ellipsize: Pango.EllipsizeMode.END, width_chars: chars, max_width_chars: chars, xalign: 0 }));
-    asListItem(obj).child = box;
-  });
-  f.connect('bind', (_f, obj) => {
-    const li = asListItem(obj);
-    const label = (li.child as Gtk.Box).get_last_child() as Gtk.Label;
-    label.label = (li.item as Gtk.StringObject).string;
-  });
-  return f;
-}
-
-/** Popup rows: name and a check mark on the selected item. */
-export function checkLabelFactory(): Gtk.ListItemFactory {
-  const f = new Gtk.SignalListItemFactory();
-  f.connect('setup', (_f, obj) => {
-    const li = asListItem(obj);
-    const box = new Gtk.Box({ spacing: 12 });
-    box.append(new Gtk.Label({ hexpand: true, xalign: 0 }));
-    const check = new Gtk.Image({ icon_name: 'object-select-symbolic' });
-    li.bind_property('selected', check, 'visible', GObject.BindingFlags.SYNC_CREATE);
-    box.append(check);
-    li.child = box;
-  });
-  f.connect('bind', (_f, obj) => {
-    const li = asListItem(obj);
-    ((li.child as Gtk.Box).get_first_child() as Gtk.Label).label = (li.item as Gtk.StringObject).string;
-  });
-  return f;
 }

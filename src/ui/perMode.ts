@@ -1,5 +1,6 @@
 import Adw from 'gi://Adw';
 import Gio from 'gi://Gio';
+import GObject from 'gi://GObject';
 import Gtk from 'gi://Gtk?version=4.0';
 import type { Mode } from '../lib/scheme.js';
 import { bindThemeKey, nameExpression, themeModel } from './bind.js';
@@ -7,7 +8,7 @@ import type { ModeView } from './modeView.js';
 import { MODE_ICON, MODE_LABEL, MODES, TARGETS, enabledKey, modeKey } from './targets.js';
 import type { Catalog, PrefsStatus } from './types.js';
 
-/** Variant B: Light/Dark toggle group selecting the mode being edited; the system mode is badged. */
+/** Light/Dark toggle group selecting the mode being edited; the system mode is badged. */
 export function modeSwitcherGroup(status: PrefsStatus, view: ModeView): Adw.PreferencesGroup {
   const group = new Adw.PreferencesGroup();
   const toggles = new Adw.ToggleGroup({ halign: Gtk.Align.CENTER, homogeneous: true });
@@ -28,13 +29,12 @@ export function modeSwitcherGroup(status: PrefsStatus, view: ModeView): Adw.Pref
   };
   syncBadges();
   status.subscribe(syncBadges);
-  toggles.active_name = view.mode;
-  toggles.connect('notify::active-name', () => view.set(toggles.active_name as Mode));
+  view.bind_property('mode', toggles, 'active-name', GObject.BindingFlags.SYNC_CREATE | GObject.BindingFlags.BIDIRECTIONAL);
   group.add(toggles);
   return group;
 }
 
-/** Variant B: one group per mode, only the viewed one visible. */
+/** One group per mode, only the viewed one visible. */
 export function perModeGroups(settings: Gio.Settings, catalog: Catalog, view: ModeView): Adw.PreferencesGroup[] {
   const groups = MODES.map((mode) => {
     const group = new Adw.PreferencesGroup({
