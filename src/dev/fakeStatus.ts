@@ -14,6 +14,7 @@ export interface FakeEnv {
   userGtkCss: boolean;
   /** The link record (~/.local/state/user-theme-sync/libadwaita-links.json) cannot be written. */
   recordUnwritable: boolean;
+  muralInstalled: boolean;
 }
 
 /**
@@ -40,7 +41,12 @@ export class FakeStatus implements PrefsStatus {
   }
 
   snapshot(): StatusSnapshot {
-    return { mode: this.env.mode, userThemes: { ...this.env.userThemes }, libadwaita: this.libadwaita() };
+    return {
+      mode: this.env.mode,
+      userThemes: { ...this.env.userThemes },
+      libadwaita: this.libadwaita(),
+      muralInstalled: this.env.muralInstalled,
+    };
   }
 
   subscribe(onChange: () => void): void {
@@ -55,6 +61,10 @@ export class FakeStatus implements PrefsStatus {
   enableUserThemes(): void {
     this.update({ userThemes: { ...this.env.userThemes, enabled: true, state: 'active' } });
     this.notify('Fake: User Themes enabled');
+  }
+
+  openMural(): void {
+    this.notify('Fake: would launch Mural');
   }
 
   private libadwaita(): StatusSnapshot['libadwaita'] {

@@ -8,6 +8,7 @@ import {
 } from '../lib/targets.js';
 import { gtk4ConfigDir, libadwaitaStatePath } from './env.js';
 import { libadwaitaStatus } from './libadwaita.js';
+import { muralApp } from './mural.js';
 import { currentMode, userThemesStatus } from './settings.js';
 import { SignalConnections } from './signals.js';
 
@@ -22,18 +23,27 @@ const SHELL_PATH = '/org/gnome/Shell';
 const SHELL_EXTENSIONS_IFACE = 'org.gnome.Shell.Extensions';
 const DBUS_TIMEOUT_MS = 1000;
 
-/** User Themes' state from the shell's GetExtensionInfo (read-only); 'unknown' when the call fails. */
-function userThemesRunState(bus: Gio.DBusConnection | null): ExtensionRunState {
-  if (!bus) return 'unknown';
-  try {
-    const reply = bus.call_sync(SHELL_BUS_NAME, SHELL_PATH, SHELL_EXTENSIONS_IFACE, 'GetExtensionInfo',
-      new GLib.Variant('(s)', [USER_THEME_UUID]), new GLib.VariantType('(a{sv})'), Gio.DBusCallFlags.NO_AUTO_START,
-      DBUS_TIMEOUT_MS, null);
-    const [info] = reply.recursiveUnpack() as [Record<string, unknown>];
-    return extensionRunState(typeof info.state === 'number' ? info.state : null);
-  } catch {
-    return 'unknown';
-  }
+/**
+ * User Themes' state from the shell's GetExtensionInfo (read-only, async). `done` gets 'unknown'
+ * when the call fails; it is not called once `cancellable` is cancelled.
+ */
+function userThemesRunState(
+  bus: Gio.DBusConnection,
+  cancellable: Gio.Cancellable,
+  done: (state: ExtensionRunState) => void,
+): void {
+  bus.call(SHELL_BUS_NAME, SHELL_PATH, SHELL_EXTENSIONS_IFACE, 'GetExtensionInfo',
+    new GLib.Variant('(s)', [USER_THEME_UUID]), new GLib.VariantType('(a{sv})'), Gio.DBusCallFlags.NO_AUTO_START,
+    DBUS_TIMEOUT_MS, cancellable, (_bus, result) => {
+      let state: ExtensionRunState = 'unknown';
+      try {
+        const [info] = bus.call_finish(result).recursiveUnpack() as [Record<string, unknown>];
+        state = extensionRunState(typeof info.state === 'number' ? info.state : null);
+      } catch {
+        // 'unknown'
+      }
+      if (!cancellable.is_cancelled()) done(state);
+    });
 }
 
 /** Environment state the prefs page presents. */
@@ -43,6 +53,8 @@ export interface StatusSnapshot {
   userThemes: UserThemesStatus;
   /** For the active mode's Legacy apps theme. */
   libadwaita: Pick<LinkPlan, 'status' | 'conflicts' | 'error'>;
+  /** The Mural app (`dev.muy.Mural.desktop`) is installed. */
+  muralInstalled: boolean;
 }
 
 /**
@@ -50,8 +62,11 @@ export interface StatusSnapshot {
  * enabled-/disabled-extensions changes and on the shell's ExtensionStateChanged for User Themes,
  * and SETTLE_MS after a change of `settings` or
  * color-scheme or the last file event in the gtk-4.0 config dir or the link record's dir.
- * `destroy()` disconnects everything, cancels the file monitors, unsubscribes from D-Bus and
- * drops the subscribers.
+ * `userThemes.state` comes from an async GetExtensionInfo started by each re-query (the previous
+ * call is cancelled); until it replies the snapshot keeps the last state ('unknown' at first), and
+ * the reply re-notifies the subscribers when the state changed.
+ * `destroy()` disconnects everything, cancels the file monitors and the pending D-Bus call,
+ * unsubscribes from D-Bus and drops the subscribers.
  */
 export class LiveStatus {
   private readonly signals = new SignalConnections();
@@ -61,11 +76,14 @@ export class LiveStatus {
   private readonly monitors: Gio.FileMonitor[] = [];
   private readonly bus = sessionBus();
   private stateSubscription = 0;
+  private runState: ExtensionRunState = 'unknown';
+  private stateCall: Gio.Cancellable | null = null;
   private current: StatusSnapshot;
   private timer = 0;
 
   constructor(private readonly settings: Gio.Settings) {
     this.current = this.query();
+    this.queryRunState();
     this.stateSubscription = this.bus?.signal_subscribe(SHELL_BUS_NAME, SHELL_EXTENSIONS_IFACE, 'ExtensionStateChanged',
       SHELL_PATH, USER_THEME_UUID, Gio.DBusSignalFlags.NONE, () => this.refresh()) ?? 0;
     this.signals.add(settings, settings.connect('changed', () => this.refreshSoon()));
@@ -90,6 +108,8 @@ export class LiveStatus {
   destroy(): void {
     this.signals.disconnectAll();
     for (const monitor of this.monitors.splice(0)) monitor.cancel();
+    this.stateCall?.cancel();
+    this.stateCall = null;
     if (this.stateSubscription) this.bus?.signal_unsubscribe(this.stateSubscription);
     this.stateSubscription = 0;
     if (this.timer) GLib.source_remove(this.timer);
@@ -111,13 +131,35 @@ export class LiveStatus {
   private query(): StatusSnapshot {
     return {
       mode: currentMode(this.iface),
-      userThemes: { ...userThemesStatus(), state: userThemesRunState(this.bus) },
+      userThemes: { ...userThemesStatus(), state: this.runState },
       libadwaita: libadwaitaStatus(this.settings),
+      muralInstalled: muralApp() !== null,
     };
+  }
+
+  /** Starts GetExtensionInfo, cancelling a pending one; a changed state re-notifies. */
+  private queryRunState(): void {
+    this.stateCall?.cancel();
+    this.stateCall = null;
+    if (!this.bus) return;
+    const call = new Gio.Cancellable();
+    this.stateCall = call;
+    userThemesRunState(this.bus, call, (state) => {
+      if (this.stateCall === call) this.stateCall = null;
+      if (state === this.runState) return;
+      this.runState = state;
+      this.current = { ...this.current, userThemes: { ...this.current.userThemes, state } };
+      this.emit();
+    });
   }
 
   private refresh(): void {
     this.current = this.query();
+    this.emit();
+    this.queryRunState();
+  }
+
+  private emit(): void {
     for (const l of this.listeners) l();
   }
 

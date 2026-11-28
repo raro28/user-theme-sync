@@ -1,12 +1,14 @@
 // Checks of src/ui/page.ts under gjs with the fake catalog and status: no writes while building,
-// the Light/Dark toggle drives the page before and after forced GC (ModeView lifetime), rows
-// for values not in the catalog, and the User Themes banner. Run via `npm run check:gjs`
+// the Light/Dark toggle drives the theme groups and the embedded WallpaperEditor before and after
+// forced GC (ModeView lifetime), the Open Mural row, rows for values not in the catalog, and the
+// User Themes banner. Run via `npm run check:gjs`
 // (scripts/gjs-check.sh: private broadway display). usage: page-check.js <schema dir>
 import Adw from 'gi://Adw';
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import Gtk from 'gi://Gtk?version=4.0';
 import System from 'system';
+import { WallpaperEditor } from 'mural';
 import { SignalConnections } from '../adapters/signals.js';
 import { notInstalledName } from '../lib/choices.js';
 import type { UserThemesStatus } from '../lib/extensions.js';
@@ -36,7 +38,7 @@ function check(name: string, got: unknown, want: unknown): void {
 
 Adw.init();
 const ut = (p: Partial<UserThemesStatus>): UserThemesStatus => ({ installed: true, enabled: true, state: 'active', ...p });
-const status = new FakeStatus({ mode: 'dark', userThemes: ut({}), userGtkCss: false, recordUnwritable: false }, settings, fakeCatalog);
+const status = new FakeStatus({ mode: 'dark', userThemes: ut({}), userGtkCss: false, recordUnwritable: false, muralInstalled: true }, settings, fakeCatalog);
 const signals = new SignalConnections();
 const page = buildPage(settings, fakeCatalog, status, settings.create_action(LIBADWAITA_ENABLED_KEY), signals);
 const win = new Adw.Window({ content: page });
@@ -47,26 +49,34 @@ function walk(w: Gtk.Widget, out: Gtk.Widget[] = []): Gtk.Widget[] {
   for (let c = w.get_first_child(); c; c = c.get_next_sibling()) walk(c, out);
   return out;
 }
-const all = walk(win);
-const toggles = all.find((w) => w instanceof Adw.ToggleGroup) as Adw.ToggleGroup;
-const themeGroups = all.filter((w) => w instanceof Adw.PreferencesGroup && w.title === 'Themes');
-const hint = all.find((w) => w instanceof Gtk.Label && w.label.endsWith('will be embedded here.')) as Gtk.Label;
-const combos = all.filter((w) => w instanceof Adw.ComboRow) as Adw.ComboRow[];
+const toggles = walk(win).find((w) => w instanceof Adw.ToggleGroup) as Adw.ToggleGroup;
+const themeGroups = walk(win).filter((w) => w instanceof Adw.PreferencesGroup && w.title === 'Themes');
+const combos = walk(win).filter((w) => w instanceof Adw.ComboRow) as Adw.ComboRow[];
 const row = (mode: 0 | 1, title: string) => combos.filter((c) => c.title === title)[mode];
 const selected = (c: Adw.ComboRow) => (c.selected_item as Gtk.StringObject | null)?.string ?? null;
-const viewed = () => ({ toggle: toggles.active_name, groups: themeGroups.map((g) => g.visible), hint: hint.label.split(' ')[0] });
+const viewed = () => ({ toggle: toggles.active_name, groups: themeGroups.map((g) => g.visible), editor: editor().mode });
+// Looked up on each call, so the check holds no JS reference to the editor across GC.
+function editor(): WallpaperEditor {
+  return walk(win).find((w) => w instanceof WallpaperEditor) as WallpaperEditor;
+}
 
-check('start', viewed(), { toggle: 'dark', groups: [false, true], hint: 'Dark' });
+check('start', viewed(), { toggle: 'dark', groups: [false, true], editor: 'dark' });
 toggles.active_name = 'light';
-check('light before GC', viewed(), { toggle: 'light', groups: [true, false], hint: 'Light' });
+check('light before GC', viewed(), { toggle: 'light', groups: [true, false], editor: 'light' });
 toggles.active_name = 'dark';
 for (let i = 0; i < 5; i++) System.gc();
 while (GLib.MainContext.default().iteration(false));
 for (let i = 0; i < 5; i++) System.gc();
 toggles.active_name = 'light';
-check('light after GC', viewed(), { toggle: 'light', groups: [true, false], hint: 'Light' });
+check('light after GC', viewed(), { toggle: 'light', groups: [true, false], editor: 'light' });
 toggles.active_name = 'dark';
-check('dark after GC', viewed(), { toggle: 'dark', groups: [false, true], hint: 'Dark' });
+check('dark after GC', viewed(), { toggle: 'dark', groups: [false, true], editor: 'dark' });
+
+const muralRow = () => walk(win).find((w) => w instanceof Adw.ButtonRow && w.title === 'Open Mural') as Adw.ButtonRow;
+check('Open Mural: installed', muralRow().visible, true);
+status.update({ muralInstalled: false });
+check('Open Mural: not installed', muralRow().visible, false);
+status.update({ muralInstalled: true });
 
 const icons = row(0, 'Icons');
 const nIcons = fakeCatalog.list('icons').length;

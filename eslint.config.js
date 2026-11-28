@@ -11,6 +11,7 @@ const NO_STATUS = {
   regex: '^(\\.\\.?/)+(adapters/)?status(\\.js)?$',
   message: 'src/adapters/status.ts is prefs-only (D-Bus, file monitors); shell-side code must not import it.',
 };
+const NO_MURAL = { group: ['mural', 'mural/*'], message: 'Mural is GTK UI: import it only in src/ui, src/dev.' };
 const NO_DYNAMIC_GI_UI = {
   selector: 'ImportExpression[source.value=/^gi:\\/\\/(Gtk|Gdk|Adw)(\\?|$)/]',
   message: GI_UI_MSG,
@@ -38,23 +39,24 @@ export default tseslint.config(
     files: ['src/**/*.ts'],
     ignores: ['src/ui/**', 'src/prefs.ts', 'src/dev/**'],
     rules: {
-      'no-restricted-imports': ['error', { patterns: [NO_GI_UI, NO_UI_DIR, NO_STATUS] }],
+      'no-restricted-imports': ['error', { patterns: [NO_GI_UI, NO_UI_DIR, NO_STATUS, NO_MURAL] }],
       'no-restricted-syntax': ['error', NO_DYNAMIC_GI_UI],
     },
   },
   {
-    // src/adapters runs in both the shell and the prefs process: Gio/GLib/GObject only, no src/ui,
+    // src/adapters runs in both the shell and the prefs process: Gio/GioUnix/GLib/GObject only, no src/ui,
     // no status.ts (prefs-only).
     files: ['src/adapters/**/*.ts'],
     rules: {
       'no-restricted-imports': ['error', {
         patterns: [
           {
-            group: ['gi://*', '!gi://Gio', '!gi://Gio?*', '!gi://GLib', '!gi://GLib?*', '!gi://GObject', '!gi://GObject?*', 'resource://**'],
-            message: 'src/adapters is shared by the shell and prefs processes: Gio/GLib/GObject only.',
+            group: ['gi://*', '!gi://Gio', '!gi://Gio?*', '!gi://GioUnix', '!gi://GioUnix?*', '!gi://GLib', '!gi://GLib?*', '!gi://GObject', '!gi://GObject?*', 'resource://**'],
+            message: 'src/adapters is shared by the shell and prefs processes: Gio/GioUnix/GLib/GObject only.',
           },
           NO_UI_DIR,
           NO_STATUS,
+          NO_MURAL,
         ],
       }],
     },
@@ -64,8 +66,15 @@ export default tseslint.config(
     files: ['src/lib/**/*.ts'],
     rules: {
       'no-restricted-imports': ['error', {
-        patterns: [{ group: ['gi://*', 'resource://**'], message: 'src/lib must stay pure and node-testable.' }, NO_UI_DIR],
+        patterns: [{ group: ['gi://*', 'resource://**'], message: 'src/lib must stay pure and node-testable.' }, NO_UI_DIR, NO_MURAL],
       }],
+    },
+  },
+  {
+    // src/prefs.ts wires only.
+    files: ['src/prefs.ts'],
+    rules: {
+      'no-restricted-imports': ['error', { patterns: [NO_MURAL] }],
     },
   },
   {

@@ -88,10 +88,11 @@ The GUI connects to the backend and holds no logic.
   `extensions.ts` (`extensionRunState`, `UserThemesStatus`, `userThemesBannerKind`,
   `enableExtensionLists`).
 - `src/adapters/` — thin Gio/GLib wrappers around `src/lib/`, shared by the shell and prefs
-  processes: Gio/GLib/GObject imports only. `fs.ts`, `env.ts` (GLib dirs), `catalog.ts`
+  processes: Gio/GioUnix/GLib/GObject imports only. `fs.ts`, `env.ts` (GLib dirs), `catalog.ts`
   (`loadCatalog`), `settings.ts` (`readSnapshot`, `currentMode`, `applyWrites`, `lookupSchema`,
   `userThemesStatus` (installed, enabled), `enableUserThemes`), `libadwaita.ts` (`inspectLibadwaita`, `syncLibadwaita`,
-  `libadwaitaStatus`), `signals.ts` (`SignalConnections`: handler ids, one `disconnectAll()`).
+  `libadwaitaStatus`), `signals.ts` (`SignalConnections`: handler ids, one `disconnectAll()`),
+  `mural.ts` (`muralApp`, `launchMural`: the Mural app via `GioUnix.DesktopAppInfo`).
   Prefs-process only: `status.ts` (`LiveStatus`, `StatusSnapshot`, see "Prefs status").
 - `src/runtime/` — shell-process only. `themeSync.ts` (`ThemeSync`): signal wiring, the deferred shell
   write while locked, and logging.
@@ -99,12 +100,12 @@ The GUI connects to the backend and holds no logic.
   `resource:///org/gnome/shell/extensions/extension.js`). Wiring only: starts/stops `ThemeSync`.
 - `src/prefs.ts` — prefs-process entry (`ExtensionPreferences` from
   `resource:///org/gnome/Shell/Extensions/js/extensions/prefs.js`). Wiring only: adds the page
-  from `src/ui/page.ts` with `loadCatalog()`, a `LiveStatus`, `enableUserThemes`,
+  from `src/ui/page.ts` with `loadCatalog()`, a `LiveStatus`, `enableUserThemes`, `launchMural`,
   `settings.create_action('libadwaita-enabled')` and a `SignalConnections`; on the window's
   `close-request` it disconnects both.
 - `src/ui/` — GTK4/libadwaita widgets. Must not import `resource://` modules, so the
   standalone host can load them. Entry: `buildPage(settings, catalog, status, libadwaitaEnabled,
-  signals)`; `PrefsStatus` (snapshot, subscribe, `enableUserThemes`) is in
+  signals)`; `PrefsStatus` (snapshot, subscribe, `enableUserThemes`, `openMural`) is in
   `src/ui/types.ts`; data types come from `src/lib/` and `src/adapters/`. Handlers on `settings`
   and `libadwaitaEnabled` are added to `signals`. Binding and presentation only.
 - `src/dev/` — standalone gjs host for `src/ui/` with a fake catalog and fake status, and
@@ -118,11 +119,12 @@ esbuild bundles `src/extension.ts` and `src/prefs.ts` separately (ESM) with `gi:
 properties under gjs.
 
 ESLint (`eslint.config.js`) enforces the layering with `no-restricted-imports`: `src/lib/**`
-imports no `gi://*` or `resource://*`; `src/adapters/**` imports only `gi://Gio`, `gi://GLib`,
+imports no `gi://*` or `resource://*`; `src/adapters/**` imports only `gi://Gio`, `gi://GioUnix`, `gi://GLib`,
 `gi://GObject` (with or without `?version=`) and no `resource://*`; `gi://Gtk`, `gi://Gdk`,
 `gi://Adw` are allowed only in `src/ui/**`, `src/prefs.ts`, `src/dev/**`; `src/ui/**` imports no
 `resource://*`; every file outside `src/ui/**`, `src/prefs.ts`, `src/dev/**` imports nothing from
-`src/ui/` and nothing from `src/adapters/status.ts` (prefs-only: D-Bus, file monitors).
+`src/ui/` and nothing from `src/adapters/status.ts` (prefs-only: D-Bus, file monitors);
+`mural` (and `mural/*`) is imported only in `src/ui/**` and `src/dev/**`.
 `no-restricted-syntax` rejects a dynamic `import('gi://Gtk|Gdk|Adw…')` outside
 `src/ui/**`, `src/prefs.ts`, `src/dev/**`. Flat config replaces a rule's options per file instead
 of merging them, so each block lists every restriction for its files.
@@ -160,8 +162,8 @@ item while the key is `''`; picking it writes `''`. A non-empty key value no sca
 gets the item `<value> (not installed)` after the `''` item, and the row selects it
 (`themeChoices(target, list, value)`). `bindThemeKey` (`src/ui/bind.ts`) keeps one
 `Gtk.StringList` per row and splices it when the key changes; only a user pick writes the key
-(building the page writes nothing). Replacing the row's model inside its `notify::selected`
-emission crashed gjs (SIGSEGV in `npm run check:gjs`), hence the splice.
+(building the page writes nothing). Rule: never replace a row's model inside its own
+`notify::selected` emission (gjs segfaults); splice the existing list.
 
 ## libadwaita override
 
@@ -260,10 +262,10 @@ Local only (CI's Ubuntu image has no gjs with libadwaita ≥ 1.7 for `Adw.Toggle
 `GSETTINGS_BACKEND=memory`), so no window or connection reaches the user's display and nothing
 reaches dconf. `pageCheck.ts` builds the page with the fake catalog and status and exits 1 on a
 failed check: no writes while building; the Light/Dark toggle drives the theme groups and the
-wallpaper hint before and after forced `System.gc()` (with the former `bind_property` the
-post-GC check failed); rows for values not in the catalog (`(not installed)`, `Don’t change`
-clears it, external key changes rebuild the items); the User Themes banner states. Run it after
-any change in `src/ui/`.
+embedded `WallpaperEditor`'s `mode` before and after forced `System.gc()` (the check holds no JS
+reference to the editor across GC); the Open Mural row follows `muralInstalled`; rows for values
+not in the catalog (`(not installed)`, `Don’t change` clears it, external key changes rebuild
+the items); the User Themes banner states. Run it after any change in `src/ui/`.
 
 ## Live-mock workflow
 
@@ -276,13 +278,19 @@ gjs -m .dev-build/prefs-host.js    # run an existing host build
 The host is an `Adw.Application` (`NON_UNIQUE`) that opens an `Adw.ApplicationWindow` holding
 the page from `buildPage(...)` in `src/ui/page.ts`: an `Adw.ToggleGroup` (Light/Dark, "Now" badge on the
 system mode) selects the mode edited by the theme rows, the libadwaita group and the wallpaper
-placeholder. The selected mode is the `mode` property of `ModeView` (`src/ui/modeView.ts`); the
-wallpaper slot (`wallpaperEditor` in `src/ui/wallpaper.ts`) is the one place to swap in Mural's
-`WallpaperEditor` with `show-mode-toggle=false`, setting its `mode` from `ModeView.watch()`.
+editor. The selected mode is the `mode` property of `ModeView` (`src/ui/modeView.ts`).
 A `ModeView` is kept alive only by JS references: GTK does not own it and a `GBinding` holds weak
-refs, so with only `bind_property` bindings it was collected after `System.gc()` and the toggle
-stopped driving the page. The toggle group's `notify::active-name` handler (`modeSwitcherGroup`,
-`src/ui/perMode.ts`) holds it for the page's lifetime; dependents use `watch()`.
+refs, so a `ModeView` held only by `bind_property` bindings is collected by GC and stops
+notifying. Rule: no `bind_property` on a `ModeView`. The toggle group's `notify::active-name`
+handler (`modeSwitcherGroup`, `src/ui/perMode.ts`) holds it for the page's lifetime; dependents
+use `watch()`, whose handler on the `ModeView` holds what it updates.
+The wallpaper editor (`src/ui/wallpaper.ts`) is Mural's `WallpaperEditor` with
+`show_mode_toggle: false`; `ModeView.watch()` sets its `mode`, and its row holds its widget. The
+"Open Mural" row below it shows while `StatusSnapshot.muralInstalled` and calls
+`PrefsStatus.openMural()`. The editor is real in the host too: it reads, watches and writes
+`$XDG_CONFIG_HOME/per-monitor-wallpaper/config.json` (`GLib.get_user_config_dir()`), and its
+tiles are the display's monitors by connector. Point it at a sandbox config with
+`XDG_CONFIG_HOME=/some/dir npm run prefs:host`.
 `settings` is a `Gio.Settings` for `org.gnome.shell.extensions.user-theme-sync`, loaded from
 `dist/schemas` (resolved relative to the host file) over `Gio.memory_settings_backend_new()`,
 seeded with sample values; nothing is written to dconf. Catalog and status are fakes
@@ -294,30 +302,35 @@ installed. A window opens on the user's display.
 
 In the window: the header-bar menu button flips fake status
 (dark style, User Themes installed / enabled / failed to load, user-owned `~/.config/gtk-4.0/gtk.css`, link
-record not writable). Start-up flags:
+record not writable, Mural installed). Start-up flags:
 
 ```bash
-npm run prefs:host -- --style=dark --user-themes=on|off|missing|failed --libadwaita=on --conflict=on --error=on --size=640x1000
+npm run prefs:host -- --style=dark --user-themes=on|off|missing|failed --libadwaita=on --conflict=on --error=on --mural=on|off --size=640x1000
 ```
 
 ## Prefs status
 
 `LiveStatus` (`src/adapters/status.ts`) holds a `StatusSnapshot`: `mode` (`currentMode()`),
 `userThemes` (`userThemesStatus()` plus `state`: `extensionRunState` of the `state` that
-`org.gnome.Shell.Extensions.GetExtensionInfo(uuid)` on `org.gnome.Shell` returns, a read-only
-call with a 1 s timeout; `unknown` when it fails), `libadwaita` (`status`, `conflicts`, `error` of
-`libadwaitaStatus(settings)`). It re-queries at once on `org.gnome.desktop.interface
+`org.gnome.Shell.Extensions.GetExtensionInfo(uuid)` on `org.gnome.Shell` returns; `unknown` when
+it fails), `libadwaita` (`status`, `conflicts`, `error` of `libadwaitaStatus(settings)`),
+`muralInstalled` (`muralApp() !== null`). It re-queries at once on `org.gnome.desktop.interface
 color-scheme` and `org.gnome.shell enabled-extensions` / `disabled-extensions` changes and on the
 shell's `ExtensionStateChanged` D-Bus signal for User Themes, and 300 ms
 after the last change of this extension's keys or of `color-scheme`, so the shell's link sync has
 run, or after the last event of a `Gio.FileMonitor` (`WATCH_MOVES`) on `$XDG_CONFIG_HOME/gtk-4.0`
 and on `$XDG_STATE_HOME/user-theme-sync` (the link record's dir); each re-query calls the
-subscribers. A watched dir that does not exist yet is picked up by GLib's inotify backend once
+subscribers. `GetExtensionInfo` is an async, read-only call (1 s timeout, `NO_AUTO_START`)
+started by each re-query; starting one cancels the pending one. Until it replies the snapshot
+keeps the last `state` (`unknown` before the first reply); a reply with a changed `state` updates
+the snapshot and calls the subscribers again. Rule: no synchronous D-Bus calls on the prefs UI
+thread. A watched dir that does not exist yet is picked up by GLib's inotify backend once
 created (about 4 s later in a scratch probe on this host). The theme catalog is scanned once per
 prefs window. `destroy()` (on `close-request`) disconnects its 6 handlers (`settings` `changed`,
-`color-scheme`, the two extension lists, the two monitors), cancels the monitors, unsubscribes
-the D-Bus signal and drops the subscribers. `src/prefs.ts` loads the catalog first and destroys
-the `LiveStatus` and the page handlers when building the page throws.
+`color-scheme`, the two extension lists, the two monitors), cancels the monitors and the pending
+`GetExtensionInfo` call, unsubscribes the D-Bus signal and drops the subscribers. `src/prefs.ts`
+loads the catalog first and destroys the `LiveStatus` and the page handlers when building the
+page throws.
 
 ## Settings contract
 
@@ -356,15 +369,17 @@ which writes `enableExtensionLists` (`src/lib/extensions.ts`): the UUID appended
 
 ## Relationship to per-monitor-wallpaper and Mural
 
-- **Wallpaper** is not written by this extension. `../per-monitor-wallpaper` follows
+- **Wallpaper** is not applied by this extension. `../per-monitor-wallpaper` (3.0.0+) follows
   `color-scheme` itself, reading `~/.config/per-monitor-wallpaper/config.json` in the shape
   `{"light":{"default","monitors"},"dark":{"default","monitors"}}`. The legacy flat shape
   (`{"default","monitors"}`) is read as both modes; writers write only the new shape; a missing
-  mode or monitor falls back to the other mode. WIP: this shape is not on
-  per-monitor-wallpaper's `main` yet.
-- **Mural** (`../mural`, GTK4/libadwaita app) — planned: this extension's prefs embed Mural's
-  wallpaper-picking widgets, consumed as a GitHub npm dependency and bundled by esbuild into
-  `dist/prefs.js`. Not started.
+  mode or monitor falls back to the other mode.
+- **Mural** (`../mural`, GTK4/libadwaita app) — the prefs page embeds Mural's kit
+  `WallpaperEditor`, which writes `<mode>.monitors[connector]` of that file when a wallpaper or
+  fit mode is picked. Dependency `"mural": "github:raro28/mural#v2.0.0"` (package export `.` →
+  `src/kit/index.ts`, TypeScript source type-checked by `npm run check`), bundled by esbuild into
+  `dist/prefs.js`. The kit imports `gi://Gly` and `gi://GlyGtk4` (glycin) for thumbnails.
+  "Open Mural" launches the app (`dev.muy.Mural.desktop`) and is hidden when it is not installed.
 
 ## Install & runtime
 
@@ -437,8 +452,7 @@ removed (empty computed record) or rewritten with the computed record, and a fil
 entries was rewritten canonical without any link op. A `color-scheme` flip while locked applied
 `icon-theme` at once and left `name` unchanged with no new `JS ERROR`; after unlock `name` was
 written and User Themes logged `loading user theme` for it; across three lock cycles and an
-extension disable while locked the shell log had 0 `JS ERROR` (the build before this change
-logged 10, all `this._settings is null` from User Themes' `_changeTheme`).
+extension disable while locked the shell log had 0 `JS ERROR`.
 
 Shell write only while User Themes is `ACTIVE` (21 checks, 0 failed): with User Themes
 `INITIALIZED` (not enabled), enabling the shell target wrote `icon-theme` and left `name`
@@ -461,9 +475,8 @@ banner back without reopening; the libadwaita switch toggled `libadwaita-enabled
 `linked`, `disabled`, `unsupported`, `conflict` (user `gtk.css` file) and `error` (regular file
 at `~/.local/state/user-theme-sync`) with the message; a `color-scheme` flip moved the "Now"
 badge. With a log line added to the installed copy, `close-request` disconnected 12 page handlers
-and the `LiveStatus` handlers (4 in that build; 6 and 1 D-Bus subscription in the current one,
-see below), later key and extension-list changes ran no re-query, and prefs reopened showing
-them. 0 `JS ERROR` in the shell and prefs logs of that run. In this headless
+and the `LiveStatus` handlers, later key and extension-list changes ran no re-query, and prefs
+reopened showing them. 0 `JS ERROR` in the shell and prefs logs of that run. In this headless
 shell, clicking the close button of a focused window (also an `Adw.PreferencesWindow` from a plain
 gjs script) aborts mutter: `meta_window_unmanage: assertion failed:
 (window->display->focus_window != window)`; activating another window first, then `delete()` on
@@ -476,10 +489,10 @@ list with `Default` and had no `Don’t change`; picking `Don’t change` on Ico
 `~/.config/gtk-4.0/gtk.css` by a rename over it showed the conflict row 300 ms later (re-query
 logged by a line added to the installed copy) without reopening; after relinking, deleting
 `libadwaita-links.json` likewise showed `conflict` (the identical link is now unrecorded). On
-`close-request` both monitors logged `is_cancelled()` true. The Wallpaper group holds only the
-placeholder editor row. 0 `JS ERROR` in the shell and prefs logs.
+`close-request` both monitors logged `is_cancelled()` true. 0 `JS ERROR` in the shell and prefs
+logs.
 
-Review fixes (same setup, current build): with `icon-theme-light` `GoneIcons` the Icons row showed
+Review fixes (same setup): with `icon-theme-light` `GoneIcons` the Icons row showed
 `GoneIcons (not installed)` (also listed second in its dropdown, checked); picking `Don’t change`
 set the key to `''`; setting `AlsoGone` from outside showed `AlsoGone (not installed)` without
 reopening. A `dconf dump /` taken before opening prefs on such a value equalled the ones after
@@ -489,8 +502,7 @@ disable-user-extensions true` (enabled-extensions unchanged, state `INACTIVE`, p
 `ExtensionStateChanged`) → "User Themes is enabled but not running", hidden again after reverting;
 a User Themes copy in `$XDG_DATA_HOME/gnome-shell/extensions` whose `enable()` throws (state
 `ERROR`) → "User Themes failed to load", no button. ModeView lifetime: with a 1 s `System.gc()`
-timer prepended to the installed `prefs.js`, the build before this fix showed the Dark toggle
-selected and the Light group still shown; the current build switched the groups both ways.
+timer prepended to the installed `prefs.js`, the page switched the groups both ways.
 `close-request` disconnected 12 page handlers and 6 `LiveStatus` handlers and unsubscribed the
 D-Bus signal. 0 `JS ERROR` in the shell and prefs logs.
 

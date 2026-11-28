@@ -10,21 +10,6 @@ const CSS = `
   background: alpha(var(--accent-bg-color), 0.2);
   color: var(--accent-color);
 }
-.uts-arrangement { padding: 18px 0 6px 0; }
-.uts-monitor {
-  border-radius: 6px;
-  border: 3px solid alpha(currentColor, 0.55);
-}
-.uts-monitor.light { background: linear-gradient(160deg, #a5d8ff 0%, #ffe8a3 100%); }
-.uts-monitor.dark { background: linear-gradient(160deg, #1c2a4a 0%, #4a2a5e 100%); }
-.uts-monitor label {
-  margin: 6px;
-  padding: 0 7px;
-  border-radius: 999px;
-  background: rgba(0, 0, 0, 0.45);
-  color: white;
-  font-weight: bold;
-}
 `;
 
 let installed = false;
