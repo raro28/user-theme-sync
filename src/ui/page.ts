@@ -38,15 +38,17 @@ export function buildPage(
   return page;
 }
 
-/** Shown while the shell target is on and User Themes is not enabled. */
+/** Shown while the shell target is on and User Themes is not installed and enabled. */
 function userThemesBanner(settings: Gio.Settings, status: PrefsStatus): Adw.Banner {
   const key = enabledKey(targetMeta('shell'));
-  const banner = new Adw.Banner({
-    title: 'Shell themes need the User Themes extension',
-    button_label: 'Enable',
-  });
+  const banner = new Adw.Banner();
   const sync = () => {
-    banner.revealed = settings.get_boolean(key) && !status.snapshot().userThemesEnabled;
+    const { installed, enabled } = status.snapshot().userThemes;
+    banner.title = installed
+      ? 'Shell themes need the User Themes extension'
+      : 'Shell themes need the User Themes extension, which is not installed';
+    banner.button_label = installed ? 'Enable' : null;
+    banner.revealed = settings.get_boolean(key) && !(installed && enabled);
   };
   sync();
   settings.connect(`changed::${key}`, sync);

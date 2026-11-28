@@ -6,7 +6,11 @@ import type { Catalog, PrefsStatus } from './ui/types.js';
 // Placeholders until the backend (src/lib/catalog.ts, status adapters) lands on main.
 const EMPTY_CATALOG: Catalog = { list: () => [] };
 const STATIC_STATUS: PrefsStatus = {
-  snapshot: () => ({ mode: 'light', userThemesEnabled: true, libadwaitaConflict: null }),
+  snapshot: () => ({
+    mode: 'light',
+    userThemes: { installed: true, enabled: true },
+    libadwaita: { status: 'disabled', conflicts: [] },
+  }),
   subscribe: () => {},
   enableUserThemes: () => {},
   openMural: () => {},
