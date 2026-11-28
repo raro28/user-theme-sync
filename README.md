@@ -28,9 +28,10 @@ Status: work in progress.
 | GTK 4, libadwaita, Glycin (`gi://Gly`, `gi://GlyGtk4`) | the preferences window and its wallpaper editor | yes |
 | GNOME's **User Themes** extension | the Shell theme target. Without it the Shell target is not applied (while that target is on, the preferences show a banner with an Enable button); the other targets work | optional |
 | **Per-Monitor Wallpaper** >= 3.0.0 | applying the wallpapers picked in the wallpaper section; it reads the `light`/`dark` config the editor writes. The preferences warn while it is not installed, enabled or running | optional |
-| **Mural** app | the "Open Mural" row, shown only when the app is installed. Use >= 2.0.0: older versions write the legacy flat config, which Per-Monitor Wallpaper >= 3.0.0 reads as both styles | optional |
+| **Mural** app | the "Open Mural" row, shown only when the app is installed. Use >= 2.0.0: older versions add a top-level `monitors` to a two-mode config, which Per-Monitor Wallpaper ignores | optional |
 
-Mural's wallpaper editor is bundled into the preferences at build time (`mural` v2.0.0); the
+Mural's wallpaper editor is bundled into the preferences at build time (the `mural` version pinned
+in `package.json`); the
 Mural app is not needed at runtime.
 
 ## Install
