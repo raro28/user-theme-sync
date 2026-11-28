@@ -1,0 +1,9 @@
+import type { StatusSnapshot } from '../adapters/status.js';
+
+/** Environment state and actions the page uses. LiveStatus-backed in prefs.ts, fake in the dev host. */
+export interface PrefsStatus {
+  snapshot(): StatusSnapshot;
+  /** Called after any snapshot field changes, including libadwaita status after a settings change. */
+  subscribe(onChange: () => void): void;
+  enableUserThemes(): void;
+}

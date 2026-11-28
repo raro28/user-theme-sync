@@ -1,8 +1,9 @@
 import Gio from 'gi://Gio';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import { syncLibadwaita } from '../adapters/libadwaita.js';
-import { applyWrites, currentMode, readSnapshot, userThemesStatus } from '../adapters/settings.js';
+import { applyWrites, currentMode, readSnapshot } from '../adapters/settings.js';
 import type { TargetId } from '../lib/catalog.js';
+import { EXTENSION_STATE } from '../lib/extensions.js';
 import { effectOfKeyChange, planApply, splitDeferred } from '../lib/plan.js';
 import { COLOR_SCHEME_KEY, INTERFACE_SCHEMA, LIBADWAITA_ENABLED_KEY, TARGET_IDS, USER_THEME_UUID, settingsKey } from '../lib/targets.js';
 
@@ -11,20 +12,17 @@ const TAG = '[user-theme-sync]';
 /** `Main.sessionMode.isLocked`; @girs/gnome-shell 51's SessionMode fields interface does not merge into the generic class. */
 const isLocked = (): boolean => (Main.sessionMode as unknown as { isLocked: boolean }).isLocked;
 
-/** ExtensionState ACTIVE, ERROR, OUT_OF_DATE in GNOME 51 misc/extensionUtils.js (@girs 51 has older names). */
-const SETTLED_STATES: readonly number[] = [1, 3, 4];
-
-/** User Themes is active, or will not become active (absent, failed, or not enabled). */
-function userThemesSettled(): boolean {
+/** User Themes is loaded and its state is ACTIVE (its `changed::name` handler has live settings). */
+function userThemesActive(): boolean {
   const ext = Main.extensionManager.lookup(USER_THEME_UUID) as { state: number } | undefined;
-  return !ext || SETTLED_STATES.includes(ext.state) || !userThemesStatus().enabled;
+  return ext?.state === EXTENSION_STATE.ACTIVE;
 }
 
 /**
  * Applies the active mode's values on start, on each color-scheme change, and when one of this
- * extension's keys that affects the active mode changes. While the screen is locked, and after
- * unlock until User Themes is active again, the shell target is deferred; it is applied for the
- * then-active mode once User Themes is active.
+ * extension's keys that affects the active mode changes. The shell target is deferred while the
+ * screen is locked or User Themes is not ACTIVE; it is applied for the then-active mode once
+ * User Themes is ACTIVE and the screen is unlocked.
  */
 export class ThemeSync {
   private readonly iface = new Gio.Settings({ schema_id: INTERFACE_SCHEMA });
@@ -61,7 +59,7 @@ export class ThemeSync {
   }
 
   private holdShell(): boolean {
-    return isLocked() || !userThemesSettled();
+    return isLocked() || !userThemesActive();
   }
 
   private flushDeferred(): void {
@@ -75,8 +73,10 @@ export class ThemeSync {
     const mode = currentMode(this.iface);
     try {
       const { now, deferred } = splitDeferred(targets, targets.some(t => t === 'shell') && this.holdShell());
+      // A disabled target has nothing to write; enabling it re-applies it (effectOfKeyChange).
       for (const t of deferred) {
-        if (!this.deferred.has(t)) console.log(`${TAG} ${t}: deferred until unlocked and User Themes is active`);
+        if (this.deferred.has(t) || !this.settings.get_boolean(settingsKey(t, 'enabled'))) continue;
+        console.log(`${TAG} ${t}: deferred until unlocked and User Themes is active`);
         this.deferred.add(t);
       }
       for (const { write, result } of applyWrites(planApply(mode, readSnapshot(this.settings), now))) {

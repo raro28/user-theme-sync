@@ -1,10 +1,14 @@
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import type { TargetId } from '../lib/catalog.js';
+import { enableExtensionLists, type UserThemesStatus } from '../lib/extensions.js';
 import type { SettingsSnapshot, TargetSettings, Write } from '../lib/plan.js';
 import { joinPath } from '../lib/paths.js';
 import { modeForScheme, type Mode } from '../lib/scheme.js';
-import { COLOR_SCHEME_KEY, INTERFACE_SCHEMA, TARGET_IDS, USER_THEME_SCHEMA, USER_THEME_UUID, settingsKey } from '../lib/targets.js';
+import {
+  COLOR_SCHEME_KEY, DISABLED_EXTENSIONS_KEY, ENABLED_EXTENSIONS_KEY, INTERFACE_SCHEMA, SHELL_SCHEMA, TARGET_IDS, USER_THEME_SCHEMA,
+  USER_THEME_UUID, settingsKey,
+} from '../lib/targets.js';
 
 /** Snapshot of this extension's target keys. */
 export function readSnapshot(settings: Gio.Settings): SettingsSnapshot {
@@ -42,20 +46,22 @@ export function lookupSchema(id: string, uuid?: string): Gio.SettingsSchema | nu
   return null;
 }
 
-export interface UserThemesStatus {
-  /** Schema `org.gnome.shell.extensions.user-theme` is installed (the shell target can be written). */
-  installed: boolean;
-  /** UUID is in org.gnome.shell enabled-extensions and not in disabled-extensions. */
-  enabled: boolean;
-}
-
-export function userThemesStatus(): UserThemesStatus {
-  const shell = new Gio.Settings({ schema_id: 'org.gnome.shell' });
+/** User Themes' install and enable settings; `state` comes from the shell (prefs: `LiveStatus`). */
+export function userThemesStatus(): Omit<UserThemesStatus, 'state'> {
+  const shell = new Gio.Settings({ schema_id: SHELL_SCHEMA });
   return {
     installed: lookupSchema(USER_THEME_SCHEMA, USER_THEME_UUID) !== null,
-    enabled: shell.get_strv('enabled-extensions').includes(USER_THEME_UUID)
-      && !shell.get_strv('disabled-extensions').includes(USER_THEME_UUID),
+    enabled: shell.get_strv(ENABLED_EXTENSIONS_KEY).includes(USER_THEME_UUID)
+      && !shell.get_strv(DISABLED_EXTENSIONS_KEY).includes(USER_THEME_UUID),
   };
+}
+
+/** Writes `enableExtensionLists` for User Themes to org.gnome.shell. */
+export function enableUserThemes(): void {
+  const shell = new Gio.Settings({ schema_id: SHELL_SCHEMA });
+  const next = enableExtensionLists(shell.get_strv(ENABLED_EXTENSIONS_KEY), shell.get_strv(DISABLED_EXTENSIONS_KEY), USER_THEME_UUID);
+  if (next.enabled) shell.set_strv(ENABLED_EXTENSIONS_KEY, next.enabled);
+  if (next.disabled) shell.set_strv(DISABLED_EXTENSIONS_KEY, next.disabled);
 }
 
 export type WriteResult = 'written' | 'unchanged' | 'no-schema';

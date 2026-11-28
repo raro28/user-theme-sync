@@ -43,9 +43,9 @@ export function effectOfKeyChange(key: string, mode: Mode): KeyChangeEffect {
 }
 
 /**
- * Targets held back while their consumer is not running: User Themes is disabled on the lock
- * screen and re-enabled asynchronously after unlock; a `name` write in between makes its stale
- * `changed::name` handler throw.
+ * Targets held back while their consumer is not running: User Themes' `disable()` (on lock, or
+ * when the user disables it) leaves its `changed::name` handler connected with null settings, so a
+ * `name` write while it is not ACTIVE makes that handler throw.
  */
 export const DEFERRABLE_TARGETS: readonly TargetId[] = ['shell'];
 

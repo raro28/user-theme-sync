@@ -1,0 +1,108 @@
+// Checks of src/ui/page.ts under gjs with the fake catalog and status: no writes while building,
+// the Light/Dark toggle drives the page before and after forced GC (ModeView lifetime), rows
+// for values not in the catalog, and the User Themes banner. Run via `npm run check:gjs`
+// (scripts/gjs-check.sh: private broadway display). usage: page-check.js <schema dir>
+import Adw from 'gi://Adw';
+import Gio from 'gi://Gio';
+import GLib from 'gi://GLib';
+import Gtk from 'gi://Gtk?version=4.0';
+import System from 'system';
+import { SignalConnections } from '../adapters/signals.js';
+import { notInstalledName } from '../lib/choices.js';
+import type { UserThemesStatus } from '../lib/extensions.js';
+import { LIBADWAITA_ENABLED_KEY } from '../lib/targets.js';
+import { buildPage } from '../ui/page.js';
+import { fakeCatalog } from './fakeCatalog.js';
+import { FakeStatus } from './fakeStatus.js';
+
+const SCHEMA_ID = 'org.gnome.shell.extensions.user-theme-sync';
+const source = Gio.SettingsSchemaSource.new_from_directory(ARGV[0], Gio.SettingsSchemaSource.get_default(), false);
+const schema = source.lookup(SCHEMA_ID, false);
+if (!schema) throw new Error(`schema ${SCHEMA_ID} not found in ${ARGV[0]}`);
+const settings = new Gio.Settings({ settings_schema: schema, backend: Gio.memory_settings_backend_new() });
+settings.set_boolean('shell-theme-enabled', true);
+settings.set_string('icon-theme-light', 'NotInstalledIcons');
+settings.set_string('shell-theme-dark', 'MissingShell');
+settings.set_string('gtk-theme-dark', 'Orchis-Dark');
+const writes: string[] = [];
+settings.connect('changed', (_s, key) => writes.push(`${key}=${String(settings.get_value(key).unpack())}`));
+
+let failed = 0;
+function check(name: string, got: unknown, want: unknown): void {
+  const ok = JSON.stringify(got) === JSON.stringify(want);
+  if (!ok) failed++;
+  print(`${ok ? 'ok  ' : 'FAIL'} ${name}: ${JSON.stringify(got)}${ok ? '' : ` (want ${JSON.stringify(want)})`}`);
+}
+
+Adw.init();
+const ut = (p: Partial<UserThemesStatus>): UserThemesStatus => ({ installed: true, enabled: true, state: 'active', ...p });
+const status = new FakeStatus({ mode: 'dark', userThemes: ut({}), userGtkCss: false, recordUnwritable: false }, settings, fakeCatalog);
+const signals = new SignalConnections();
+const page = buildPage(settings, fakeCatalog, status, settings.create_action(LIBADWAITA_ENABLED_KEY), signals);
+const win = new Adw.Window({ content: page });
+check('writes while building', writes, []);
+
+function walk(w: Gtk.Widget, out: Gtk.Widget[] = []): Gtk.Widget[] {
+  out.push(w);
+  for (let c = w.get_first_child(); c; c = c.get_next_sibling()) walk(c, out);
+  return out;
+}
+const all = walk(win);
+const toggles = all.find((w) => w instanceof Adw.ToggleGroup) as Adw.ToggleGroup;
+const themeGroups = all.filter((w) => w instanceof Adw.PreferencesGroup && w.title === 'Themes');
+const hint = all.find((w) => w instanceof Gtk.Label && w.label.endsWith('will be embedded here.')) as Gtk.Label;
+const combos = all.filter((w) => w instanceof Adw.ComboRow) as Adw.ComboRow[];
+const row = (mode: 0 | 1, title: string) => combos.filter((c) => c.title === title)[mode];
+const selected = (c: Adw.ComboRow) => (c.selected_item as Gtk.StringObject | null)?.string ?? null;
+const viewed = () => ({ toggle: toggles.active_name, groups: themeGroups.map((g) => g.visible), hint: hint.label.split(' ')[0] });
+
+check('start', viewed(), { toggle: 'dark', groups: [false, true], hint: 'Dark' });
+toggles.active_name = 'light';
+check('light before GC', viewed(), { toggle: 'light', groups: [true, false], hint: 'Light' });
+toggles.active_name = 'dark';
+for (let i = 0; i < 5; i++) System.gc();
+while (GLib.MainContext.default().iteration(false));
+for (let i = 0; i < 5; i++) System.gc();
+toggles.active_name = 'light';
+check('light after GC', viewed(), { toggle: 'light', groups: [true, false], hint: 'Light' });
+toggles.active_name = 'dark';
+check('dark after GC', viewed(), { toggle: 'dark', groups: [false, true], hint: 'Dark' });
+
+const icons = row(0, 'Icons');
+const nIcons = fakeCatalog.list('icons').length;
+check('light Icons, key not in catalog', [selected(icons), icons.model?.get_n_items()], [notInstalledName('NotInstalledIcons'), nIcons + 2]);
+check('dark Shell, key not in catalog', selected(row(1, 'Shell')), notInstalledName('MissingShell'));
+check('light Cursor, empty key', selected(row(0, 'Cursor')), 'Don’t change');
+check('light Shell, empty key', selected(row(0, 'Shell')), 'Default');
+check('writes after building and toggling', writes, []);
+
+icons.selected = 0;
+check('pick Don’t change: writes', writes.splice(0), ['icon-theme-light=']);
+check('pick Don’t change: row', [selected(icons), icons.model?.get_n_items()], ['Don’t change', nIcons + 1]);
+settings.set_string('icon-theme-light', 'StillNotInstalled');
+check('external unknown value: writes', writes.splice(0), ['icon-theme-light=StillNotInstalled']);
+check('external unknown value: row', [selected(icons), icons.model?.get_n_items()], [notInstalledName('StillNotInstalled'), nIcons + 2]);
+settings.set_string('icon-theme-light', 'Papirus');
+check('external known value: writes', writes.splice(0), ['icon-theme-light=Papirus']);
+check('external known value: row', [selected(icons), icons.model?.get_n_items()], ['Papirus', nIcons + 1]);
+icons.selected = 1;
+check('pick Adwaita: writes', writes.splice(0), ['icon-theme-light=Adwaita']);
+
+const banner = page.banner!;
+// AdwBanner reads back a null button-label as '': no button either way.
+const shown = () => (banner.revealed ? [banner.title, banner.button_label || null] : 'hidden');
+check('banner: active', shown(), 'hidden');
+status.update({ userThemes: ut({ enabled: false, state: 'inactive' }) });
+check('banner: disabled', shown(), ['Shell themes need the User Themes extension', 'Enable']);
+status.update({ userThemes: ut({ state: 'failed' }) });
+check('banner: failed', shown(), ['User Themes failed to load', null]);
+status.update({ userThemes: ut({ state: 'inactive' }) });
+check('banner: enabled, not running', shown(), ['User Themes is enabled but not running', null]);
+status.update({ userThemes: ut({ installed: false, enabled: false, state: 'unknown' }) });
+check('banner: not installed', shown(), ['Shell themes need the User Themes extension, which is not installed', null]);
+settings.set_boolean('shell-theme-enabled', false);
+check('banner: shell target off', shown(), 'hidden');
+
+signals.disconnectAll();
+print(failed ? `${failed} failed` : 'all passed');
+System.exit(failed ? 1 : 0);
