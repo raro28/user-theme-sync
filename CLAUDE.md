@@ -11,7 +11,8 @@ Target host: **Fedora 45, GNOME Shell 51.1** (`gtk4` 4.24.2, `libadwaita` 1.10.0
 `glib2` 2.90.1). `metadata.json` pins `shell-version` to `51`.
 
 Status: the extension applies all targets below (verified in a headless gnome-shell 51.1, see
-"Runtime verification"). The prefs page is a placeholder on `main`.
+"Runtime verification"). The prefs page lists the scanned themes, edits the settings keys and
+shows live User Themes and libadwaita status (verified headless, see "Runtime verification").
 
 ## Targets
 
@@ -84,22 +85,23 @@ The GUI connects to the backend and holds no logic.
 - `src/adapters/` — thin Gio/GLib wrappers around `src/lib/`, shared by the shell and prefs
   processes: Gio/GLib/GObject imports only. `fs.ts`, `env.ts` (GLib dirs), `catalog.ts`
   (`loadCatalog`), `settings.ts` (`readSnapshot`, `currentMode`, `applyWrites`, `lookupSchema`,
-  `userThemesStatus`), `libadwaita.ts` (`inspectLibadwaita`, `syncLibadwaita`,
-  `libadwaitaStatus`).
+  `userThemesStatus`, `enableUserThemes`), `libadwaita.ts` (`inspectLibadwaita`, `syncLibadwaita`,
+  `libadwaitaStatus`), `signals.ts` (`SignalConnections`: handler ids, one `disconnectAll()`).
+  Prefs-process only: `status.ts` (`LiveStatus`, `StatusSnapshot`, see "Prefs status").
 - `src/runtime/` — shell-process only. `themeSync.ts` (`ThemeSync`): signal wiring, the deferred shell
   write while locked, and logging.
 - `src/extension.ts` — shell runtime entry (`Extension` from
   `resource:///org/gnome/shell/extensions/extension.js`). Wiring only: starts/stops `ThemeSync`.
 - `src/prefs.ts` — prefs-process entry (`ExtensionPreferences` from
   `resource:///org/gnome/Shell/Extensions/js/extensions/prefs.js`). Wiring only: adds the page
-  from `src/ui/page.ts`. WIP: passes an empty catalog and a static status until the backend
-  lands.
+  from `src/ui/page.ts` with `loadCatalog()`, a `LiveStatus`, `enableUserThemes`,
+  `settings.create_action('libadwaita-enabled')` and a `SignalConnections`; on the window's
+  `close-request` it disconnects both. WIP: the page's "Open Mural" button does nothing yet.
 - `src/ui/` — GTK4/libadwaita widgets. Must not import `resource://` modules, so the
-  standalone host can load them. Entry: `buildPage(settings, catalog, status, options)`;
-  `Catalog`, `PrefsStatus`, `PageOptions` are in `src/ui/types.ts`, shaped so feat/backend's
-  `loadCatalog()`, `userThemesStatus()`, `libadwaitaStatus(settings)` and
-  `settings.create_action('libadwaita-enabled')` plug in unchanged. Binding and presentation
-  only.
+  standalone host can load them. Entry: `buildPage(settings, catalog, status, libadwaitaEnabled,
+  signals)`; `PrefsStatus` (snapshot, subscribe, `enableUserThemes`, `openMural`) is in
+  `src/ui/types.ts`; data types come from `src/lib/` and `src/adapters/`. Handlers on `settings`
+  and `libadwaitaEnabled` are added to `signals`. Binding and presentation only.
 - `src/dev/` — standalone gjs host for `src/ui/` with a fake catalog and fake status
   (development only; not shipped).
 
@@ -198,8 +200,8 @@ Status:
   `inspectLibadwaita`: the plan has ops and `unwritableReason` (`src/adapters/fs.ts`) finds the
   state path a directory or its nearest existing ancestor not a writable directory.
 
-Prefs reads the status via `libadwaitaStatus(settings)` or `inspectLibadwaita(theme, enabled)` (no
-side effects).
+Prefs reads the status via `libadwaitaStatus(settings)` (`inspectLibadwaita` for the active mode;
+no side effects) and shows `conflict` with the occupied entries and `error` with its message.
 
 Live reload, verified on this host (GTK 4.24.2, libadwaita 1.10.0) in the headless session with a
 gjs `Adw.Application` reporting `Gtk.Label.get_color()`:
@@ -249,18 +251,31 @@ wallpaper slot (`wallpaperEditor` in `src/ui/wallpaper.ts`) is the one place to 
 `settings` is a `Gio.Settings` for `org.gnome.shell.extensions.user-theme-sync`, loaded from
 `dist/schemas` (resolved relative to the host file) over `Gio.memory_settings_backend_new()`,
 seeded with sample values; nothing is written to dconf. Catalog and status are fakes
-(`src/dev/fakeCatalog.ts`, `src/dev/fakeStatus.ts`); the fake libadwaita status follows the
-switch, the active mode's Legacy apps theme and the fake user-owned `gtk.css`. The host binds
-`libadwaita-enabled` when the built schema has it, else a stand-in `Gio.SimpleAction`. The
-extension need not be installed. A window opens on the user's display.
+(`src/dev/fakeCatalog.ts`, `src/dev/fakeStatus.ts`) typed with the `src/lib/` and
+`src/adapters/` types; the fake libadwaita status follows `libadwaita-enabled`, the active mode's
+Legacy apps theme, the fake user-owned `gtk.css` and the fake unwritable link record, in that
+order (`disabled`, `unsupported`, `conflict`, `error`, `linked`). The extension need not be
+installed. A window opens on the user's display.
 
 In the window: the header-bar menu button flips fake status
-(dark style, User Themes installed / enabled, user-owned `~/.config/gtk-4.0/gtk.css`).
-Start-up flags:
+(dark style, User Themes installed / enabled, user-owned `~/.config/gtk-4.0/gtk.css`, link
+record not writable). Start-up flags:
 
 ```bash
-npm run prefs:host -- --style=dark --user-themes=on|off|missing --libadwaita=on --conflict=on --size=640x1000
+npm run prefs:host -- --style=dark --user-themes=on|off|missing --libadwaita=on --conflict=on --error=on --size=640x1000
 ```
+
+## Prefs status
+
+`LiveStatus` (`src/adapters/status.ts`) holds a `StatusSnapshot`: `mode` (`currentMode()`),
+`userThemes` (`userThemesStatus()`), `libadwaita` (`status`, `conflicts`, `error` of
+`libadwaitaStatus(settings)`). It re-queries at once on `org.gnome.desktop.interface
+color-scheme` and `org.gnome.shell enabled-extensions` / `disabled-extensions` changes, and 300 ms
+after the last change of this extension's keys or of `color-scheme`, so the shell's link sync has
+run; each re-query calls the subscribers. Changes in `~/.config/gtk-4.0` or the link record by
+other means are not watched: they show after the next such change or when prefs reopens. The
+theme catalog is scanned once per prefs window. `destroy()` disconnects and drops the
+subscribers.
 
 ## Settings contract
 
@@ -286,8 +301,15 @@ The schema is looked up in the default schema source, then in
 logged. `userThemesStatus()` returns `{ installed, enabled }`: `installed` = schema found;
 `enabled` = UUID in `org.gnome.shell enabled-extensions` and not in `disabled-extensions`. The
 prefs page shows a banner while the shell target is on and User Themes is not installed and
-enabled, with an Enable button when it is installed (`PrefsStatus` `userThemes`; WIP:
-`src/prefs.ts` not wired to it yet).
+enabled, with an Enable button when it is installed. Enable calls `enableUserThemes()`
+(`src/adapters/settings.ts`): it appends the UUID to `enabled-extensions` when absent and removes
+it from `disabled-extensions` when present.
+
+Known limitation: after User Themes is disabled at runtime outside a lock (verified headless: UUID
+added to `disabled-extensions`, then a `color-scheme` flip), the shell write runs and User Themes
+logs `JS ERROR: TypeError: can't access property "get_string", this._settings is null`
+(`_changeTheme`, the handler its `disable()` leaves connected); the deferral covers only the lock
+and unlock cases.
 
 ## Relationship to per-monitor-wallpaper and Mural
 
@@ -336,7 +358,7 @@ throwaway dirs, then `dbus-run-session -- gnome-shell --headless --wayland --no-
 `org.gnome.shell enabled-extensions` before the shell starts; `gsettings --schemadir` drives this
 extension's keys and `gnome-extensions enable/disable` the extension. GTK test apps run in that
 session with `GDK_BACKEND=wayland WAYLAND_DISPLAY=wayland-0`; no window opens on the operator's
-display. `org.gnome.Shell.Eval` is not used.
+display. The backend checks below do not use `org.gnome.Shell.Eval`.
 
 Verified with fake themes (75 checks, 0 failed): target keys and links on enable, on
 `prefer-dark`/`prefer-light`/`default`, on active-mode and inactive-mode edits, with an empty
@@ -374,6 +396,25 @@ entries was rewritten canonical without any link op. A `color-scheme` flip while
 written and User Themes logged `loading user theme` for it; across three lock cycles and an
 extension disable while locked the shell log had 0 `JS ERROR` (the build before this change
 logged 10, all `this._settings is null` from User Themes' `_changeTheme`).
+
+Prefs (`gnome-extensions prefs user-theme-sync@ekthor`, the real `dist/prefs.js`, same setup
+with `--virtual-monitor 1400x1400` and fake themes): pointer input and screenshots go through a
+test-only extension that sets `global.context.unsafe_mode` and `org.gnome.Shell.Eval` /
+`org.gnome.Shell.Screenshot`. The rows listed the scanned fake and system themes; picking
+`Fake Light` / `Fake Icons D` for the active mode in a row set the key and the running extension
+wrote `gtk-theme` / `icon-theme` and the links; with User Themes in `disabled-extensions` the
+banner showed, Enable moved the UUID from `disabled-extensions` to `enabled-extensions`, User
+Themes became `ACTIVE` and the banner hid; re-adding it to `disabled-extensions` brought the
+banner back without reopening; the libadwaita switch toggled `libadwaita-enabled`; the rows showed
+`linked`, `disabled`, `unsupported`, `conflict` (user `gtk.css` file) and `error` (regular file
+at `~/.local/state/user-theme-sync`) with the message; a `color-scheme` flip moved the "Now"
+badge. With a log line added to the installed copy, `close-request` disconnected 12 page handlers
+and 4 `LiveStatus` handlers, later key and extension-list changes ran no re-query, and prefs
+reopened showing them. 0 `JS ERROR` in the shell and prefs logs of that run. In this headless
+shell, clicking the close button of a focused window (also an `Adw.PreferencesWindow` from a plain
+gjs script) aborts mutter: `meta_window_unmanage: assertion failed:
+(window->display->focus_window != window)`; activating another window first, then `delete()` on
+the prefs window, closes it.
 
 ## Roadmap (not built)
 

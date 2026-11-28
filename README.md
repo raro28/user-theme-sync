@@ -3,7 +3,8 @@
 A GNOME Shell extension that follows `org.gnome.desktop.interface color-scheme` and applies a
 per-mode (light/dark) GTK3 theme, icon theme, cursor theme, and shell theme.
 
-The shell theme is applied through GNOME's **User Themes** extension, which must be enabled.
+The shell theme is applied through GNOME's **User Themes** extension, which must be enabled. The
+preferences show a banner with an Enable button while it is not.
 
 Optional libadwaita override (off by default): symlinks the GTK theme's `gtk-4.0/` entries into
 `~/.config/gtk-4.0/`. Only links the extension created, recorded in
