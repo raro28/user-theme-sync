@@ -4,7 +4,10 @@ import type { TargetId } from '../lib/catalog.js';
 import type { SettingsSnapshot, TargetSettings, Write } from '../lib/plan.js';
 import { joinPath } from '../lib/paths.js';
 import { modeForScheme, type Mode } from '../lib/scheme.js';
-import { COLOR_SCHEME_KEY, INTERFACE_SCHEMA, TARGET_IDS, USER_THEME_SCHEMA, USER_THEME_UUID, settingsKey } from '../lib/targets.js';
+import {
+  COLOR_SCHEME_KEY, DISABLED_EXTENSIONS_KEY, ENABLED_EXTENSIONS_KEY, INTERFACE_SCHEMA, SHELL_SCHEMA, TARGET_IDS, USER_THEME_SCHEMA,
+  USER_THEME_UUID, settingsKey,
+} from '../lib/targets.js';
 
 /** Snapshot of this extension's target keys. */
 export function readSnapshot(settings: Gio.Settings): SettingsSnapshot {
@@ -50,12 +53,21 @@ export interface UserThemesStatus {
 }
 
 export function userThemesStatus(): UserThemesStatus {
-  const shell = new Gio.Settings({ schema_id: 'org.gnome.shell' });
+  const shell = new Gio.Settings({ schema_id: SHELL_SCHEMA });
   return {
     installed: lookupSchema(USER_THEME_SCHEMA, USER_THEME_UUID) !== null,
-    enabled: shell.get_strv('enabled-extensions').includes(USER_THEME_UUID)
-      && !shell.get_strv('disabled-extensions').includes(USER_THEME_UUID),
+    enabled: shell.get_strv(ENABLED_EXTENSIONS_KEY).includes(USER_THEME_UUID)
+      && !shell.get_strv(DISABLED_EXTENSIONS_KEY).includes(USER_THEME_UUID),
   };
+}
+
+/** Adds User Themes' UUID to org.gnome.shell enabled-extensions and removes it from disabled-extensions. */
+export function enableUserThemes(): void {
+  const shell = new Gio.Settings({ schema_id: SHELL_SCHEMA });
+  const enabled = shell.get_strv(ENABLED_EXTENSIONS_KEY);
+  if (!enabled.includes(USER_THEME_UUID)) shell.set_strv(ENABLED_EXTENSIONS_KEY, [...enabled, USER_THEME_UUID]);
+  const disabled = shell.get_strv(DISABLED_EXTENSIONS_KEY);
+  if (disabled.includes(USER_THEME_UUID)) shell.set_strv(DISABLED_EXTENSIONS_KEY, disabled.filter(u => u !== USER_THEME_UUID));
 }
 
 export type WriteResult = 'written' | 'unchanged' | 'no-schema';

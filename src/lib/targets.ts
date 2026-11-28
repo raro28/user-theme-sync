@@ -3,6 +3,9 @@ import type { Mode } from './scheme.js';
 
 export const INTERFACE_SCHEMA = 'org.gnome.desktop.interface';
 export const COLOR_SCHEME_KEY = 'color-scheme';
+export const SHELL_SCHEMA = 'org.gnome.shell';
+export const ENABLED_EXTENSIONS_KEY = 'enabled-extensions';
+export const DISABLED_EXTENSIONS_KEY = 'disabled-extensions';
 export const USER_THEME_SCHEMA = 'org.gnome.shell.extensions.user-theme';
 export const USER_THEME_UUID = 'user-theme@gnome-shell-extensions.gcampax.github.com';
 export const LIBADWAITA_ENABLED_KEY = 'libadwaita-enabled';
