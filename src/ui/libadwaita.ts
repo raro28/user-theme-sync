@@ -62,7 +62,7 @@ export function libadwaitaGroup(
     const { status: state, conflicts, error: message } = status.snapshot().libadwaita;
     conflict.visible = state === 'conflict';
     conflict.subtitle = `${conflicts.map((c) => `${GTK4_CONFIG}/${c}`).join(', ')}. `
-      + 'Move it away; libadwaita apps are not themed until then.';
+      + 'Left as it is; move it away to let this extension write it.';
     error.visible = state === 'error';
     error.subtitle = message ?? '';
   };
@@ -71,7 +71,10 @@ export function libadwaitaGroup(
   return group;
 }
 
-/** The mode's Legacy apps theme and whether it ships GTK 4 styles (else stock Adwaita); marks the active mode. */
+/**
+ * The mode's Legacy apps theme and whether it ships GTK 4 styles (status `themed`; else stock
+ * Adwaita); marks the active mode.
+ */
 function supportRow(
   settings: Gio.Settings,
   catalog: Catalog,
@@ -91,15 +94,15 @@ function supportRow(
 
   const sync = () => {
     const id = settings.get_string(key);
-    const theme = catalog.list('gtk').find((t) => t.id === id);
-    row.title = theme?.name ?? (id || 'No theme chosen');
-    const ok = theme?.libadwaita === true;
+    row.title = catalog.list('gtk').find((t) => t.id === id)?.name ?? (id || 'No theme chosen');
+    const snap = status.snapshot();
+    const ok = snap.libadwaita.themed[mode];
     label.label = ok ? 'Supported' : 'No GTK 4 styles';
     icon.icon_name = ok ? 'object-select-symbolic' : 'dialog-warning-symbolic';
     state.css_classes = [ok ? 'success' : 'dim-label'];
 
     const parts = [`${MODE_LABEL[mode]} style`];
-    if (status.snapshot().mode === mode) parts.push('Active');
+    if (snap.mode === mode) parts.push('Active');
     row.subtitle = parts.join(' · ');
   };
   sync();

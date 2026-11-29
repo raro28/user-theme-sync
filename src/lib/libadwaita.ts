@@ -57,7 +57,7 @@ export interface ModeFileInput {
   path: string;
   /** `gtk-theme-<mode>`. */
   theme: string;
-  /** File URI of the theme's gtk-4.0/gtk.css; null when it has none (or the override is off). */
+  /** File URI of the theme's gtk-4.0/gtk.css; null when it has none. */
   themeCssUri: string | null;
   /** Current contents; null when absent. */
   onDisk: string | null;
@@ -94,13 +94,24 @@ export const isEntryOp = (op: OverrideOp): op is EntryOp => op.op === 'remove' |
 
 /**
  * disabled: libadwaita-enabled is false. active: gtk.css is (or is about to be) ours.
- * conflict: gtk.css is occupied by something not ours; it is left alone and the rest is removed.
- * error: the state file or an op failed (`error` says why); ops are those planned.
+ * conflict: gtk.css is occupied by something not ours; it is left alone (it may import the
+ * per-mode files, which stay maintained). error: the state file or an op failed (`error` says
+ * why); ops are those planned.
  */
 export type OverrideStatus = 'disabled' | 'active' | 'conflict' | 'error';
 
-/** `record`: the state file after all ops succeed. `error`: set with status 'error'. */
-export interface OverridePlan { status: OverrideStatus; ops: OverrideOp[]; conflicts: string[]; record: OwnRecord; error?: string }
+/**
+ * `record`: the state file after all ops succeed. `themed`: per mode, its theme has
+ * gtk-4.0/gtk.css (else that mode gets stock Adwaita). `error`: set with status 'error'.
+ */
+export interface OverridePlan {
+  status: OverrideStatus;
+  ops: OverrideOp[];
+  conflicts: string[];
+  record: OwnRecord;
+  themed: Readonly<Record<Mode, boolean>>;
+  error?: string;
+}
 
 function isEntryName(name: string): boolean {
   return name !== '' && name !== '.' && name !== '..' && !name.includes('/') && !name.includes('\0');
@@ -153,11 +164,12 @@ export function stateFileChange(onDisk: string | null, record: OwnRecord): { tex
 }
 
 /**
- * An entry is ours only if it is recorded and holds one of its recorded marks; anything else is
- * never touched. Recorded entries that no longer match are dropped from the record. Enabled and
- * gtk.css not foreign: every other owned entry is removed, each per-mode file is written when its
- * text differs, then gtk.css is written unless it already holds our mark. Otherwise owned entries
- * and the per-mode files are removed.
+ * An entry is ours only if it is recorded and holds one of its recorded marks, or, while enabled,
+ * it is gtk.css as a regular file holding exactly `gtkCss.text` (adopted: a lost or cleared
+ * record); anything else is never touched. Recorded entries that no longer match are dropped from
+ * the record. Enabled: every owned entry but gtk.css is removed and each per-mode file is written
+ * when its text differs; then, unless gtk.css is foreign (conflict), it is written unless it
+ * already holds our mark. Disabled: owned entries and the per-mode files are removed.
  */
 export function planOverride(input: OverrideInput): OverridePlan {
   const { record } = input;
@@ -169,24 +181,29 @@ export function planOverride(input: OverrideInput): OverridePlan {
     const m = markOf(at(n));
     if (isEntryName(n) && m !== null && record[n].includes(m)) held[n] = m;
   }
+  const { text, mark } = input.gtkCss;
+  const gtkCss = at(GTK_CSS);
+  if (input.enabled && gtkCss.kind === 'file' && fileMark(gtkCss.sha256) === mark) held[GTK_CSS] = mark;
   const owned = Object.keys(held).sort();
   const remove = (n: string): OverrideOp => ({ op: 'remove', name: n, path: path(n), expect: held[n] });
-  const removeAll = (): OverrideOp[] => [...owned.map(remove),
-    ...MODES.filter(m => input.modes[m].onDisk !== null).map((m): OverrideOp => ({ op: 'remove-mode', mode: m, path: input.modes[m].path }))];
+  const themed = { light: input.modes.light.themeCssUri !== null, dark: input.modes.dark.themeCssUri !== null };
 
-  if (!input.enabled) return { status: 'disabled', ops: removeAll(), conflicts: [], record: {} };
-  if (at(GTK_CSS).kind !== 'absent' && !owned.includes(GTK_CSS)) return { status: 'conflict', ops: removeAll(), conflicts: [GTK_CSS], record: {} };
+  if (!input.enabled) {
+    const ops = [...owned.map(remove),
+      ...MODES.filter(m => input.modes[m].onDisk !== null).map((m): OverrideOp => ({ op: 'remove-mode', mode: m, path: input.modes[m].path }))];
+    return { status: 'disabled', ops, conflicts: [], record: {}, themed };
+  }
 
   const ops = owned.filter(n => n !== GTK_CSS).map(remove);
   for (const m of MODES) {
     const f = input.modes[m];
-    const text = modeCssText(f.themeCssUri);
-    if (f.onDisk !== text) ops.push({ op: 'write-mode', mode: m, path: f.path, text, theme: f.theme, themed: f.themeCssUri !== null });
+    const modeText = modeCssText(f.themeCssUri);
+    if (f.onDisk !== modeText) ops.push({ op: 'write-mode', mode: m, path: f.path, text: modeText, theme: f.theme, themed: themed[m] });
   }
-  const { text, mark } = input.gtkCss;
+  if (gtkCss.kind !== 'absent' && !owned.includes(GTK_CSS)) return { status: 'conflict', ops, conflicts: [GTK_CSS], record: {}, themed };
   const now = Object.hasOwn(held, GTK_CSS) ? held[GTK_CSS] : null;
   if (now !== mark) ops.push({ op: 'write', name: GTK_CSS, path: path(GTK_CSS), text, mark, expect: now });
-  return { status: 'active', ops, conflicts: [], record: { [GTK_CSS]: [mark] } };
+  return { status: 'active', ops, conflicts: [], record: { [GTK_CSS]: [mark] }, themed };
 }
 
 /** Re-check right before an entry op: it must still hold `expect` (write with null `expect`: be absent). */

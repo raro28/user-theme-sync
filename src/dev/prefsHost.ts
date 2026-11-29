@@ -96,6 +96,7 @@ const status = new FakeStatus(
     controlCenterLaunchFails: flags.get('settings-launch') === 'fail',
   },
   settings,
+  fakeCatalog,
 );
 
 // StyleManager needs Gtk initialized: call only after the application starts.

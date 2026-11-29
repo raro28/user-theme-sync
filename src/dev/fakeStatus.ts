@@ -1,8 +1,9 @@
 import type Gio from 'gi://Gio';
 import type { StatusSnapshot } from '../adapters/status.js';
+import type { Catalog } from '../lib/catalog.js';
 import type { ExtensionStatus, UserThemesStatus } from '../lib/extensions.js';
 import type { Mode } from '../lib/scheme.js';
-import { LIBADWAITA_ENABLED_KEY } from '../lib/targets.js';
+import { LIBADWAITA_ENABLED_KEY, settingsKey } from '../lib/targets.js';
 import type { PrefsStatus } from '../ui/types.js';
 
 /** Inputs the host's mock menu flips. */
@@ -24,7 +25,8 @@ export interface FakeEnv {
 
 /**
  * Fake PrefsStatus for the dev host. libadwaita status imitates planOverride: disabled, then
- * conflict, then error (record not writable), else active.
+ * conflict, then error (record not writable), else active; `themed` per mode from the fake
+ * catalog's libadwaita flag of that mode's Legacy apps theme.
  */
 export class FakeStatus implements PrefsStatus {
   private listeners: (() => void)[] = [];
@@ -36,6 +38,7 @@ export class FakeStatus implements PrefsStatus {
   constructor(
     private env: FakeEnv,
     private settings: Gio.Settings,
+    private catalog: Catalog,
   ) {
     this.changedId = settings.connect('changed', () => this.emit());
   }
@@ -94,12 +97,14 @@ export class FakeStatus implements PrefsStatus {
   }
 
   private libadwaita(): StatusSnapshot['libadwaita'] {
-    if (!this.settings.get_boolean(LIBADWAITA_ENABLED_KEY)) return { status: 'disabled', conflicts: [] };
-    if (this.env.userGtkCss) return { status: 'conflict', conflicts: ['gtk.css'] };
+    const has = (mode: Mode) => this.catalog.list('gtk').find((t) => t.id === this.settings.get_string(settingsKey('gtk', mode)))?.libadwaita === true;
+    const themed = { light: has('light'), dark: has('dark') };
+    if (!this.settings.get_boolean(LIBADWAITA_ENABLED_KEY)) return { status: 'disabled', conflicts: [], themed };
+    if (this.env.userGtkCss) return { status: 'conflict', conflicts: ['gtk.css'], themed };
     if (this.env.recordUnwritable) {
-      return { status: 'error', conflicts: [], error: 'cannot write the record: ~/.local/state/user-theme-sync is not a directory' };
+      return { status: 'error', conflicts: [], themed, error: 'cannot write the record: ~/.local/state/user-theme-sync is not a directory' };
     }
-    return { status: 'active', conflicts: [] };
+    return { status: 'active', conflicts: [], themed };
   }
 
   private emit(): void {

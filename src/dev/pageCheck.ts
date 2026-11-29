@@ -55,7 +55,7 @@ const ut = (p: Partial<UserThemesStatus>): UserThemesStatus => ({ installed: tru
 const status = new FakeStatus({
   mode: 'dark', userThemes: ut({}), perMonitorWallpaper: ut({}), userGtkCss: false, recordUnwritable: false,
   muralInstalled: true, muralLaunchFails: false, controlCenterInstalled: true, controlCenterLaunchFails: false,
-}, settings);
+}, settings, fakeCatalog);
 const signals = new SignalConnections();
 // The editor's ConfigStore creates the config dir (gjs-check.sh: XDG_CONFIG_HOME in a temp dir).
 const wallpaperDir = Gio.File.new_for_path(GLib.build_filenamev([GLib.get_user_config_dir(), 'per-monitor-wallpaper']));
@@ -160,7 +160,7 @@ settings.set_boolean(LIBADWAITA_ENABLED_KEY, true);
 check('libadwaita: active, dark', adwRows(), [['Orchis-Dark', 'Dark style · Active']]);
 status.update({ userGtkCss: true });
 check('libadwaita: conflict', adwRows(), [
-  ['File in ~/.config/gtk-4.0 not made by this extension', '~/.config/gtk-4.0/gtk.css. Move it away; libadwaita apps are not themed until then.'],
+  ['File in ~/.config/gtk-4.0 not made by this extension', '~/.config/gtk-4.0/gtk.css. Left as it is; move it away to let this extension write it.'],
   ['Orchis-Dark', 'Dark style · Active']]);
 status.update({ userGtkCss: false, recordUnwritable: true });
 check('libadwaita: error', adwRows(), [
@@ -169,6 +169,13 @@ check('libadwaita: error', adwRows(), [
 status.update({ recordUnwritable: false });
 toggles.active_name = 'light';
 check('libadwaita: light row, no theme chosen', adwRows(), [['No theme chosen', 'Light style']]);
+// The support label of the visible mode row.
+const support = () => walk(adw).filter((w) => w instanceof Gtk.Label && ['Supported', 'No GTK 4 styles'].includes(w.label)
+  && w.get_ancestor(Adw.ActionRow.$gtype)?.visible === true).map((l) => (l as Gtk.Label).label);
+check('libadwaita: light support from status themed', support(), ['No GTK 4 styles']);
+settings.set_string('gtk-theme-light', 'Colloid');
+check('libadwaita: light support follows the key', [adwRows(), support()], [[['Colloid', 'Light style']], ['Supported']]);
+settings.set_string('gtk-theme-light', '');
 toggles.active_name = 'dark';
 settings.set_boolean(LIBADWAITA_ENABLED_KEY, false);
 writes.length = 0;

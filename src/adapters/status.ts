@@ -61,7 +61,7 @@ export interface StatusSnapshot {
   userThemes: UserThemesStatus;
   perMonitorWallpaper: ExtensionStatus;
   /** The libadwaita override for both modes' Legacy apps themes. */
-  libadwaita: Pick<OverridePlan, 'status' | 'conflicts' | 'error'>;
+  libadwaita: Pick<OverridePlan, 'status' | 'conflicts' | 'error' | 'themed'>;
   /** The Mural app (`dev.muy.Mural.desktop`) is installed. */
   muralInstalled: boolean;
   /** GNOME Settings (`org.gnome.Settings.desktop`) is installed. */

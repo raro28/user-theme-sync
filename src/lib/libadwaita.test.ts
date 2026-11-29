@@ -31,6 +31,7 @@ const modeFile = (mode: Mode, theme: string | null, onDisk: string | null): Mode
 /** Per-mode files already holding light=L, dark=D. */
 const settledModes = { light: modeFile('light', 'L', modeCssText(uri('L'))), dark: modeFile('dark', 'D', modeCssText(uri('D'))) };
 const noModes = { light: modeFile('light', 'L', null), dark: modeFile('dark', 'D', null) };
+const both = { light: true, dark: true };
 
 const input = ({ record = {}, ...over }: Partial<Omit<OverrideInput, 'record'>> & { record?: Rec }): OverrideInput => ({
   enabled: true, configDir: CFG, gtkCss: OURS, existing: {}, modes: noModes, ...over, record: rec(record),
@@ -81,7 +82,7 @@ test('serializeRecord round-trips, keys sorted; one mark as a string', () => {
 test('fresh enable: per-mode files, then gtk.css; record = gtk.css hash only', () => {
   const modes = { light: modeFile('light', 'L', null), dark: modeFile('dark', null, null) };
   assert.deepEqual(planOverride(input({ modes, existing: { 'gtk.css': absent } })), {
-    status: 'active', conflicts: [], record: rec({ 'gtk.css': OURS.mark }),
+    status: 'active', conflicts: [], record: rec({ 'gtk.css': OURS.mark }), themed: { light: true, dark: false },
     ops: [
       writeMode('light', 'L'),
       { op: 'write-mode', mode: 'dark', path: `${ST}/dark.css`, text: '', theme: 'NoGtk4', themed: false },
@@ -93,7 +94,7 @@ test('fresh enable: per-mode files, then gtk.css; record = gtk.css hash only', (
 test('already active: no ops; a mode theme change rewrites only that per-mode file', () => {
   const existing = { 'gtk.css': file(H1) };
   assert.deepEqual(planOverride(input({ record: { 'gtk.css': OURS.mark }, existing, modes: settledModes })),
-    { status: 'active', conflicts: [], record: rec({ 'gtk.css': OURS.mark }), ops: [] });
+    { status: 'active', conflicts: [], record: rec({ 'gtk.css': OURS.mark }), themed: both, ops: [] });
   const modes = { ...settledModes, dark: modeFile('dark', 'D2', modeCssText(uri('D'))) };
   assert.deepEqual(planOverride(input({ record: { 'gtk.css': OURS.mark }, existing, modes })).ops, [writeMode('dark', 'D2')]);
 });
@@ -111,7 +112,7 @@ test('our gtk.css with an older text (other recorded hash) is rewritten in place
 test('migration from 0.2.0: recorded links removed, recorded gtk.css link replaced by our file', () => {
   const plan = planOverride(input({ record: recA, existing: linkedA, modes: settledModes }));
   assert.deepEqual(plan, {
-    status: 'active', conflicts: [], record: rec({ 'gtk.css': OURS.mark }),
+    status: 'active', conflicts: [], record: rec({ 'gtk.css': OURS.mark }), themed: both,
     ops: [
       { op: 'remove', name: 'assets', path: `${CFG}/assets`, expect: `${A}/assets` },
       { op: 'remove', name: 'windows-assets', path: `${CFG}/windows-assets`, expect: `${A}/windows-assets` },
@@ -129,30 +130,50 @@ test('migration: recorded links changed by the user and unrecorded entries are l
 
 test('migration with the override off: recorded links removed, nothing written', () => {
   assert.deepEqual(planOverride(input({ enabled: false, record: recA, existing: linkedA })), {
-    status: 'disabled', conflicts: [], record: {},
+    status: 'disabled', conflicts: [], record: {}, themed: both,
     ops: ['assets', 'gtk.css', 'windows-assets'].map(n => ({ op: 'remove', name: n, path: `${CFG}/${n}`, expect: `${A}/${n}` })),
   });
 });
 
-test('foreign gtk.css (file, symlink, dir, unrecorded copy of ours): conflict, untouched; ours removed', () => {
-  for (const occupant of [file(H2), link('/home/x/mine.css'), other, file(H1), link(`${A}/gtk.css`)]) {
+test('foreign gtk.css (file, symlink, dir, recorded mark but other text): conflict, untouched; per-mode files kept', () => {
+  for (const occupant of [file(H2), link('/home/x/mine.css'), other, link(`${A}/gtk.css`)]) {
     const plan = planOverride(input({ existing: { 'gtk.css': occupant }, modes: settledModes }));
-    assert.deepEqual(plan, {
-      status: 'conflict', conflicts: ['gtk.css'], record: {},
-      ops: [{ op: 'remove-mode', mode: 'light', path: `${ST}/light.css` }, { op: 'remove-mode', mode: 'dark', path: `${ST}/dark.css` }],
-    }, JSON.stringify(occupant));
+    assert.deepEqual(plan, { status: 'conflict', conflicts: ['gtk.css'], record: {}, themed: both, ops: [] }, JSON.stringify(occupant));
   }
   const plan = planOverride(input({ record: { 'gtk.css': OURS.mark, assets: `${A}/assets` },
     existing: { 'gtk.css': file(H2), assets: link(`${A}/assets`) } }));
   assert.deepEqual(plan, {
-    status: 'conflict', conflicts: ['gtk.css'], record: {},
-    ops: [{ op: 'remove', name: 'assets', path: `${CFG}/assets`, expect: `${A}/assets` }],
+    status: 'conflict', conflicts: ['gtk.css'], record: {}, themed: both,
+    ops: [{ op: 'remove', name: 'assets', path: `${CFG}/assets`, expect: `${A}/assets` }, writeMode('light', 'L'), writeMode('dark', 'D')],
   });
+});
+
+test('conflict (user edited our gtk.css): per-mode files still follow theme changes', () => {
+  const modes = { ...settledModes, dark: modeFile('dark', 'D2', modeCssText(uri('D'))) };
+  const plan = planOverride(input({ record: { 'gtk.css': OURS.mark }, existing: { 'gtk.css': file(H2) }, modes }));
+  assert.equal(plan.status, 'conflict');
+  assert.deepEqual(plan.ops, [writeMode('dark', 'D2')]);
+});
+
+test('adoption: an unrecorded regular gtk.css with exactly our text is ours (lost, cleared or corrupt record)', () => {
+  const records: Rec[] = [{}, { 'gtk.css': fileMark(H2) }, { 'gtk.css': '/old/gtk.css' }];
+  for (const record of records) {
+    assert.deepEqual(planOverride(input({ record, existing: { 'gtk.css': file(H1) }, modes: settledModes })),
+      { status: 'active', conflicts: [], record: rec({ 'gtk.css': OURS.mark }), themed: both, ops: [] }, JSON.stringify(record));
+  }
+  // Cleared state dir: record and per-mode files gone; the per-mode files are written again.
+  const cleared = planOverride(input({ existing: { 'gtk.css': file(H1) }, modes: noModes }));
+  assert.deepEqual([cleared.status, cleared.ops, cleared.record], ['active', [writeMode('light', 'L'), writeMode('dark', 'D')], rec({ 'gtk.css': OURS.mark })]);
+  assert.deepEqual(intentRecord({}, cleared.ops), {});
+  assert.deepEqual(settledRecord(cleared, cleared.ops.map(() => 'done')), rec({ 'gtk.css': OURS.mark }));
+  // Not while disabled: gtk.css is then not even inspected unless recorded.
+  assert.deepEqual(entriesToInspect(false, {}), []);
+  assert.deepEqual(planOverride(input({ enabled: false, existing: { 'gtk.css': file(H1) } })).ops, []);
 });
 
 test('disabled: remove our gtk.css (hash match only) and the per-mode files', () => {
   assert.deepEqual(planOverride(input({ enabled: false, record: { 'gtk.css': OURS.mark }, existing: { 'gtk.css': file(H1) }, modes: settledModes })), {
-    status: 'disabled', conflicts: [], record: {},
+    status: 'disabled', conflicts: [], record: {}, themed: both,
     ops: [
       { op: 'remove', name: 'gtk.css', path: `${CFG}/gtk.css`, expect: OURS.mark },
       { op: 'remove-mode', mode: 'light', path: `${ST}/light.css` },
@@ -160,11 +181,11 @@ test('disabled: remove our gtk.css (hash match only) and the per-mode files', ()
     ],
   });
   const edited = planOverride(input({ enabled: false, record: { 'gtk.css': OURS.mark }, existing: { 'gtk.css': file(H2) } }));
-  assert.deepEqual(edited, { status: 'disabled', conflicts: [], record: {}, ops: [] });
+  assert.deepEqual(edited, { status: 'disabled', conflicts: [], record: {}, themed: both, ops: [] });
 });
 
 test('disabled with an empty record and no per-mode files: no ops', () => {
-  assert.deepEqual(planOverride(input({ enabled: false })), { status: 'disabled', conflicts: [], record: {}, ops: [] });
+  assert.deepEqual(planOverride(input({ enabled: false })), { status: 'disabled', conflicts: [], record: {}, themed: both, ops: [] });
 });
 
 test('recorded gtk.css deleted by the user: written again', () => {

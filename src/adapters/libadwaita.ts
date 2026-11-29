@@ -22,12 +22,12 @@ export function themeGtk4Css(theme: string, roots: readonly string[] = currentTh
 /** `gtk-theme-<mode>` per mode. */
 export type ModeThemes = Readonly<Record<Mode, string>>;
 
-/** Inspects only the recorded entries, plus gtk.css when enabled, and the per-mode files. */
+/** Inspects only the recorded entries, plus gtk.css when enabled, the per-mode files and both modes' themes. */
 function plan(themes: ModeThemes, enabled: boolean, record: OwnRecord): OverridePlan {
   const configDir = gtk4ConfigDir();
   const modeFile = (m: Mode): ModeFileInput => {
     const path = libadwaitaModeCssPath(m);
-    const css = enabled ? themeGtk4Css(themes[m]) : null;
+    const css = themeGtk4Css(themes[m]);
     return { path, theme: themes[m], themeCssUri: css === null ? null : fileUri(css), onDisk: readText(path) };
   };
   const modes = { light: modeFile('light'), dark: modeFile('dark') };
