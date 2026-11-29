@@ -62,5 +62,11 @@
       <default>false</default>
       <summary>Link the GTK theme's gtk-4.0 stylesheet into ~/.config/gtk-4.0</summary>
     </key>
+
+    <!-- Night Light: sets org.gnome.desktop.interface color-scheme from the org.gnome.settings-daemon.plugins.color schedule window -->
+    <key name="follow-night-light-schedule" type="b">
+      <default>false</default>
+      <summary>Dark style inside Night Light's schedule window</summary>
+    </key>
   </schema>
 </schemalist>
