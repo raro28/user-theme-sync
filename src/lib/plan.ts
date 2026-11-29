@@ -26,20 +26,21 @@ export function planApply(mode: Mode, snapshot: SettingsSnapshot, only: readonly
 export interface KeyChangeEffect {
   /** Targets to re-apply via planApply(mode, snapshot, targets). */
   targets: TargetId[];
-  /** Whether the libadwaita links must be re-synced. */
+  /** Whether the libadwaita override must be re-synced. */
   libadwaita: boolean;
 }
 
 /**
  * What a change of this extension's settings key `key` re-applies while `mode` is active.
  * `<t>-enabled` and `<t>-<mode>` re-apply t; `<t>-<other mode>` re-applies nothing;
- * libadwaita follows `gtk-theme-<mode>` and `libadwaita-enabled`.
+ * the libadwaita override (both modes) follows `gtk-theme-light`, `gtk-theme-dark` and `libadwaita-enabled`.
  */
 export function effectOfKeyChange(key: string, mode: Mode): KeyChangeEffect {
   if (key === LIBADWAITA_ENABLED_KEY) return { targets: [], libadwaita: true };
   const parsed = parseSettingsKey(key);
-  if (!parsed || (parsed.field !== 'enabled' && parsed.field !== mode)) return { targets: [], libadwaita: false };
-  return { targets: [parsed.target], libadwaita: parsed.target === 'gtk' && parsed.field === mode };
+  const libadwaita = parsed?.target === 'gtk' && parsed.field !== 'enabled';
+  if (!parsed || (parsed.field !== 'enabled' && parsed.field !== mode)) return { targets: [], libadwaita };
+  return { targets: [parsed.target], libadwaita };
 }
 
 /**

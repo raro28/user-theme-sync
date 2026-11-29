@@ -2,8 +2,8 @@
 // (the wallpaper config dir is created, empty),
 // the Light/Dark toggle drives the theme groups and the embedded WallpaperEditor before and after
 // forced GC (ModeView lifetime), the Open Mural row (launch context, error toast), the Per-Monitor
-// Wallpaper description and hint, rows for values not in the catalog, and the
-// User Themes banner. Run via `npm run check:gjs`
+// Wallpaper description and hint, rows for values not in the catalog, the
+// libadwaita group rows per override status, and the User Themes banner. Run via `npm run check:gjs`
 // (scripts/gjs-check.sh: private broadway display). usage: page-check.js <schema dir>
 import Adw from 'gi://Adw';
 import Gdk from 'gi://Gdk?version=4.0';
@@ -55,7 +55,7 @@ const ut = (p: Partial<UserThemesStatus>): UserThemesStatus => ({ installed: tru
 const status = new FakeStatus({
   mode: 'dark', userThemes: ut({}), perMonitorWallpaper: ut({}), userGtkCss: false, recordUnwritable: false,
   muralInstalled: true, muralLaunchFails: false, controlCenterInstalled: true, controlCenterLaunchFails: false,
-}, settings, fakeCatalog);
+}, settings);
 const signals = new SignalConnections();
 // The editor's ConfigStore creates the config dir (gjs-check.sh: XDG_CONFIG_HOME in a temp dir).
 const wallpaperDir = Gio.File.new_for_path(GLib.build_filenamev([GLib.get_user_config_dir(), 'per-monitor-wallpaper']));
@@ -148,6 +148,30 @@ check('external known value: writes', writes.splice(0), ['icon-theme-light=Papir
 check('external known value: row', [selected(icons), icons.model?.get_n_items()], ['Papirus', nIcons + 1]);
 icons.selected = 1;
 check('pick Adwaita: writes', writes.splice(0), ['icon-theme-light=Adwaita']);
+
+const adw = walk(win).find((w) => w instanceof Adw.PreferencesGroup && w.title === 'libadwaita apps') as Adw.PreferencesGroup;
+const adwRows = () => walk(adw).filter((w) => w instanceof Adw.ActionRow && !(w instanceof Adw.SwitchRow) && w.visible)
+  .map((r) => [(r as Adw.ActionRow).title, (r as Adw.ActionRow).subtitle]);
+const adwSwitch = walk(adw).find((w) => w instanceof Adw.SwitchRow) as Adw.SwitchRow;
+check('libadwaita: switch subtitle', adwSwitch.subtitle, 'Uses each mode’s Legacy apps theme, also while the Legacy apps switch is off. '
+  + 'Apps opened after turning this on follow each style switch; a theme change reaches them at their next switch to that style.');
+check('libadwaita: disabled, dark', adwRows(), [['Orchis-Dark', 'Dark style · Active']]);
+settings.set_boolean(LIBADWAITA_ENABLED_KEY, true);
+check('libadwaita: active, dark', adwRows(), [['Orchis-Dark', 'Dark style · Active']]);
+status.update({ userGtkCss: true });
+check('libadwaita: conflict', adwRows(), [
+  ['File in ~/.config/gtk-4.0 not made by this extension', '~/.config/gtk-4.0/gtk.css. Move it away; libadwaita apps are not themed until then.'],
+  ['Orchis-Dark', 'Dark style · Active']]);
+status.update({ userGtkCss: false, recordUnwritable: true });
+check('libadwaita: error', adwRows(), [
+  ['The libadwaita styles cannot be updated', 'cannot write the record: ~/.local/state/user-theme-sync is not a directory'],
+  ['Orchis-Dark', 'Dark style · Active']]);
+status.update({ recordUnwritable: false });
+toggles.active_name = 'light';
+check('libadwaita: light row, no theme chosen', adwRows(), [['No theme chosen', 'Light style']]);
+toggles.active_name = 'dark';
+settings.set_boolean(LIBADWAITA_ENABLED_KEY, false);
+writes.length = 0;
 
 const banner = page.banner!;
 // AdwBanner reads back a null button-label as '': no button either way.

@@ -4,7 +4,7 @@
 // menu flips fake status. Run via `npm run prefs:host`.
 //
 // Flags: --style=light|dark  --user-themes=on|off|missing|failed  --libadwaita=on|off
-//        --conflict=on|off (user-owned ~/.config/gtk-4.0/gtk.css)  --error=on|off (link record not
+//        --conflict=on|off (user-owned ~/.config/gtk-4.0/gtk.css)  --error=on|off (override record not
 //        writable)  --pmw=on|off|missing|failed (Per-Monitor Wallpaper)  --mural=on|off
 //        --mural-launch=ok|fail  --settings=on|off  --settings-launch=ok|fail (GNOME Settings)
 //        --night-light=off|auto|manual|missing (Night Light's schedule keys)  --size=WxH
@@ -96,7 +96,6 @@ const status = new FakeStatus(
     controlCenterLaunchFails: flags.get('settings-launch') === 'fail',
   },
   settings,
-  fakeCatalog,
 );
 
 // StyleManager needs Gtk initialized: call only after the application starts.
@@ -162,7 +161,7 @@ app.connect('activate', () => {
   menu.append('User Themes enabled', 'win.user-themes-enabled');
   menu.append('User Themes failed to load', 'win.user-themes-failed');
   menu.append('User-owned ~/.config/gtk-4.0/gtk.css', 'win.user-gtk-css');
-  menu.append('Link record not writable', 'win.record-unwritable');
+  menu.append('Override record not writable', 'win.record-unwritable');
   menu.append('Per-Monitor Wallpaper installed', 'win.pmw-installed');
   menu.append('Per-Monitor Wallpaper enabled', 'win.pmw-enabled');
   menu.append('Per-Monitor Wallpaper failed to load', 'win.pmw-failed');

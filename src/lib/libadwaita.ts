@@ -1,83 +1,125 @@
 import { joinPath } from './paths.js';
+import { MODES, type Mode } from './scheme.js';
+
+/** The user stylesheet GTK4 loads from $XDG_CONFIG_HOME/gtk-4.0 at app start. */
+export const GTK_CSS = 'gtk.css';
 
 /**
- * Entries of a theme's gtk-4.0/ dir that are never linked: GTK4 does not load a user
- * gtk-dark.css; settings.ini, bookmarks, servers are user GTK config files, not theme files.
+ * What this extension left at an entry of $XDG_CONFIG_HOME/gtk-4.0: an absolute symlink target
+ * (0.2.0 links, only removed now) or `sha256:<hex>` of a regular file's contents.
  */
-export const UNLINKED_ENTRIES: readonly string[] = ['bookmarks', 'gtk-dark.css', 'servers', 'settings.ini'];
+export type Mark = string;
 
-/**
- * Entry name in $XDG_CONFIG_HOME/gtk-4.0 -> absolute targets this extension may have left there:
- * one after a sync completes; the old and the new target while a replace is in flight.
- */
-export type LinkRecord = Readonly<Record<string, readonly string[]>>;
+/** Entry name -> marks it may hold: one after a sync completes; the old and the new while a replace is in flight. */
+export type OwnRecord = Readonly<Record<string, readonly Mark[]>>;
 
 export type ExistingEntry =
   | { kind: 'absent' }
   | { kind: 'symlink'; target: string }
-  /** Regular file, directory, or anything else that is not a symlink. */
+  /** Regular file; `sha256`: hex digest of its contents. */
+  | { kind: 'file'; sha256: string }
+  /** Directory, unreadable file, or anything else. */
   | { kind: 'other' };
 
-export interface LinkSource {
-  /** `<theme root>/<theme>/gtk-4.0`. */
-  dir: string;
-  /** Names of the top-level entries in `dir`. */
-  entries: readonly string[];
+export function fileMark(sha256: string): Mark {
+  return `sha256:${sha256}`;
 }
 
-export interface LinkPlanInput {
+/** The mark an entry holds; null for absent, other, and a relative symlink (never ours). */
+function markOf(entry: ExistingEntry): Mark | null {
+  if (entry.kind === 'symlink') return entry.target.startsWith('/') ? entry.target : null;
+  if (entry.kind === 'file') return fileMark(entry.sha256);
+  return null;
+}
+
+/** `s` as a double-quoted CSS string. */
+function cssString(s: string): string {
+  return `"${s.replace(/[\\"]/g, c => `\\${c}`).replace(/\n/g, '\\a ')}"`;
+}
+
+/**
+ * The gtk.css this extension writes: each mode's file imported under its prefers-color-scheme
+ * media query. GTK reads gtk.css once at app start and re-reads the imported files on every
+ * color-scheme change. `modeUris`: file URIs of the per-mode files.
+ */
+export function gtkCssText(modeUris: Readonly<Record<Mode, string>>): string {
+  const blocks = MODES.map(m => `@media (prefers-color-scheme: ${m}) { @import url(${cssString(modeUris[m])}); }\n`);
+  return `/* Written by the user-theme-sync GNOME Shell extension; removed when its libadwaita override is turned off. */\n${blocks.join('')}`;
+}
+
+/** A per-mode file: imports the theme's gtk-4.0/gtk.css (url()s in it resolve against its dir); empty for stock Adwaita. */
+export function modeCssText(themeCssUri: string | null): string {
+  return themeCssUri === null ? '' : `@import url(${cssString(themeCssUri)});\n`;
+}
+
+export interface ModeFileInput {
+  /** $XDG_STATE_HOME/user-theme-sync/<mode>.css. */
+  path: string;
+  /** `gtk-theme-<mode>`. */
+  theme: string;
+  /** File URI of the theme's gtk-4.0/gtk.css; null when it has none (or the override is off). */
+  themeCssUri: string | null;
+  /** Current contents; null when absent. */
+  onDisk: string | null;
+}
+
+export interface OverrideInput {
   /** `libadwaita-enabled`. */
   enabled: boolean;
   /** $XDG_CONFIG_HOME/gtk-4.0. */
   configDir: string;
-  /** gtk-4.0 dir of the active mode's GTK theme; null when the theme is empty or has no gtk-4.0/gtk.css. */
-  source: LinkSource | null;
-  /** Links this extension wrote, from the state file. */
-  record: LinkRecord;
+  /** gtkCssText of the per-mode files and its fileMark. */
+  gtkCss: { text: string; mark: Mark };
+  /** From the state file. */
+  record: OwnRecord;
   /** What occupies `configDir/<name>` for each name of entriesToInspect(); a missing name counts as foreign. */
   existing: Readonly<Record<string, ExistingEntry>>;
+  modes: Readonly<Record<Mode, ModeFileInput>>;
 }
 
-/** `expect`: the target the entry must still hold right before it is removed or replaced. */
-export type LinkOp =
-  | { op: 'remove'; name: string; path: string; expect: string }
-  | { op: 'link'; name: string; path: string; target: string }
-  | { op: 'replace'; name: string; path: string; target: string; expect: string };
+/**
+ * remove/write act on `configDir/<name>`; `expect`: the mark it must still hold right before
+ * (null: it must be absent). write-mode/remove-mode act on a per-mode file in this extension's
+ * state dir. `themed`: the mode's theme has gtk-4.0/gtk.css.
+ */
+export type EntryOp =
+  | { op: 'remove'; name: string; path: string; expect: Mark }
+  | { op: 'write'; name: string; path: string; text: string; mark: Mark; expect: Mark | null };
+export type ModeOp =
+  | { op: 'write-mode'; mode: Mode; path: string; text: string; theme: string; themed: boolean }
+  | { op: 'remove-mode'; mode: Mode; path: string };
+export type OverrideOp = EntryOp | ModeOp;
+
+export const isEntryOp = (op: OverrideOp): op is EntryOp => op.op === 'remove' || op.op === 'write';
 
 /**
- * disabled: libadwaita-enabled is false. unsupported: enabled, but the theme has no gtk-4.0/gtk.css.
- * linked: links match the theme. conflict: an entry the theme provides is occupied by something
- * not in the record; nothing new is linked and only recorded links are removed.
+ * disabled: libadwaita-enabled is false. active: gtk.css is (or is about to be) ours.
+ * conflict: gtk.css is occupied by something not ours; it is left alone and the rest is removed.
  * error: the state file or an op failed (`error` says why); ops are those planned.
  */
-export type LinkStatus = 'disabled' | 'unsupported' | 'linked' | 'conflict' | 'error';
+export type OverrideStatus = 'disabled' | 'active' | 'conflict' | 'error';
 
 /** `record`: the state file after all ops succeed. `error`: set with status 'error'. */
-export interface LinkPlan { status: LinkStatus; ops: LinkOp[]; conflicts: string[]; record: LinkRecord; error?: string }
+export interface OverridePlan { status: OverrideStatus; ops: OverrideOp[]; conflicts: string[]; record: OwnRecord; error?: string }
 
 function isEntryName(name: string): boolean {
   return name !== '' && name !== '.' && name !== '..' && !name.includes('/') && !name.includes('\0');
 }
 
-/** Entries of a theme's gtk-4.0/ dir that get linked (all but UNLINKED_ENTRIES), sorted. */
-export function linkableEntries(names: readonly string[]): string[] {
-  return names.filter(n => isEntryName(n) && !UNLINKED_ENTRIES.includes(n)).sort();
-}
-
-/** Names planLinks needs in `existing`: the recorded ones, plus the theme's when enabled. */
-export function entriesToInspect(enabled: boolean, source: LinkSource | null, record: LinkRecord): string[] {
+/** Names planOverride needs in `existing`: the recorded ones, plus gtk.css when enabled. */
+export function entriesToInspect(enabled: boolean, record: OwnRecord): string[] {
   const names = new Set(Object.keys(record));
-  if (enabled && source) for (const n of linkableEntries(source.entries)) names.add(n);
+  if (enabled) names.add(GTK_CSS);
   return [...names].sort();
 }
 
-const isTarget = (t: unknown): t is string => typeof t === 'string' && t.startsWith('/');
+const isMark = (m: unknown): m is Mark => typeof m === 'string' && (m.startsWith('/') || /^sha256:[0-9a-f]{64}$/.test(m));
 
 /**
- * State file contents -> record. A value is a target or a non-empty array of targets.
- * Unparseable text, invalid names and values with a non-absolute target are dropped.
+ * State file contents -> record. A value is a mark or a non-empty array of marks. Unparseable
+ * text, invalid names and values with an invalid mark are dropped.
  */
-export function parseLinkRecord(text: string | null): LinkRecord {
+export function parseRecord(text: string | null): OwnRecord {
   if (text === null) return {};
   let data: unknown;
   try {
@@ -88,14 +130,14 @@ export function parseLinkRecord(text: string | null): LinkRecord {
   if (typeof data !== 'object' || data === null || Array.isArray(data)) return {};
   const record: Record<string, string[]> = {};
   for (const [n, v] of Object.entries(data)) {
-    const targets: unknown[] = Array.isArray(v) ? v : [v];
-    if (isEntryName(n) && targets.length > 0 && targets.every(isTarget)) record[n] = targets as string[];
+    const marks: unknown[] = Array.isArray(v) ? v : [v];
+    if (isEntryName(n) && marks.length > 0 && marks.every(isMark)) record[n] = marks as string[];
   }
   return record;
 }
 
-/** Keys sorted; an entry with one target is written as a string. */
-export function serializeLinkRecord(record: LinkRecord): string {
+/** Keys sorted; an entry with one mark is written as a string. */
+export function serializeRecord(record: OwnRecord): string {
   const out = Object.keys(record).sort().map(n => [n, record[n].length === 1 ? record[n][0] : record[n]]);
   return `${JSON.stringify(Object.fromEntries(out), null, 2)}\n`;
 }
@@ -105,48 +147,52 @@ export function serializeLinkRecord(record: LinkRecord): string {
  * removes it (empty record); null when it already holds exactly that. Unparseable or
  * non-canonical contents always differ, so a corrupt file is rewritten.
  */
-export function stateFileChange(onDisk: string | null, record: LinkRecord): { text: string | null } | null {
-  const text = Object.keys(record).length === 0 ? null : serializeLinkRecord(record);
+export function stateFileChange(onDisk: string | null, record: OwnRecord): { text: string | null } | null {
+  const text = Object.keys(record).length === 0 ? null : serializeRecord(record);
   return text === onDisk ? null : { text };
 }
 
 /**
- * An entry is ours only if it is recorded and its symlink target is one of its recorded targets.
- * Recorded entries that no longer match are dropped from the record and left untouched.
+ * An entry is ours only if it is recorded and holds one of its recorded marks; anything else is
+ * never touched. Recorded entries that no longer match are dropped from the record. Enabled and
+ * gtk.css not foreign: every other owned entry is removed, each per-mode file is written when its
+ * text differs, then gtk.css is written unless it already holds our mark. Otherwise owned entries
+ * and the per-mode files are removed.
  */
-export function planLinks(input: LinkPlanInput): LinkPlan {
+export function planOverride(input: OverrideInput): OverridePlan {
   const { record } = input;
   const path = (n: string) => joinPath(input.configDir, n);
   const at = (n: string): ExistingEntry => (Object.hasOwn(input.existing, n) ? input.existing[n] : { kind: 'other' });
-  /** Current target of an owned entry. */
-  const held: Record<string, string> = {};
+  /** Current mark of an owned entry. */
+  const held: Record<string, Mark> = {};
   for (const n of Object.keys(record)) {
-    const x = at(n);
-    if (isEntryName(n) && x.kind === 'symlink' && record[n].includes(x.target)) held[n] = x.target;
+    const m = markOf(at(n));
+    if (isEntryName(n) && m !== null && record[n].includes(m)) held[n] = m;
   }
   const owned = Object.keys(held).sort();
-  const remove = (n: string): LinkOp => ({ op: 'remove', name: n, path: path(n), expect: held[n] });
+  const remove = (n: string): OverrideOp => ({ op: 'remove', name: n, path: path(n), expect: held[n] });
+  const removeAll = (): OverrideOp[] => [...owned.map(remove),
+    ...MODES.filter(m => input.modes[m].onDisk !== null).map((m): OverrideOp => ({ op: 'remove-mode', mode: m, path: input.modes[m].path }))];
 
-  const source = input.enabled ? input.source : null;
-  if (source === null) return { status: input.enabled ? 'unsupported' : 'disabled', ops: owned.map(remove), conflicts: [], record: {} };
+  if (!input.enabled) return { status: 'disabled', ops: removeAll(), conflicts: [], record: {} };
+  if (at(GTK_CSS).kind !== 'absent' && !owned.includes(GTK_CSS)) return { status: 'conflict', ops: removeAll(), conflicts: [GTK_CSS], record: {} };
 
-  const entries = linkableEntries(source.entries);
-  const conflicts = entries.filter(n => at(n).kind !== 'absent' && !owned.includes(n));
-  if (conflicts.length > 0) return { status: 'conflict', ops: owned.map(remove), conflicts, record: {} };
-
-  const want: Record<string, string> = Object.fromEntries(entries.map(n => [n, joinPath(source.dir, n)]));
-  const ops: LinkOp[] = owned.filter(n => !entries.includes(n)).map(remove);
-  for (const n of entries) {
-    if (!owned.includes(n)) ops.push({ op: 'link', name: n, path: path(n), target: want[n] });
-    else if (held[n] !== want[n]) ops.push({ op: 'replace', name: n, path: path(n), target: want[n], expect: held[n] });
+  const ops = owned.filter(n => n !== GTK_CSS).map(remove);
+  for (const m of MODES) {
+    const f = input.modes[m];
+    const text = modeCssText(f.themeCssUri);
+    if (f.onDisk !== text) ops.push({ op: 'write-mode', mode: m, path: f.path, text, theme: f.theme, themed: f.themeCssUri !== null });
   }
-  return { status: 'linked', ops, conflicts: [], record: Object.fromEntries(entries.map(n => [n, [want[n]]])) };
+  const { text, mark } = input.gtkCss;
+  const now = Object.hasOwn(held, GTK_CSS) ? held[GTK_CSS] : null;
+  if (now !== mark) ops.push({ op: 'write', name: GTK_CSS, path: path(GTK_CSS), text, mark, expect: now });
+  return { status: 'active', ops, conflicts: [], record: { [GTK_CSS]: [mark] } };
 }
 
-/** Re-check right before an op: a link needs the entry absent; remove/replace need it to still hold `expect`. */
-export function opStillValid(op: LinkOp, now: ExistingEntry): boolean {
-  if (op.op === 'link') return now.kind === 'absent';
-  return now.kind === 'symlink' && now.target === op.expect;
+/** Re-check right before an entry op: it must still hold `expect` (write with null `expect`: be absent). */
+export function opStillValid(op: EntryOp, now: ExistingEntry): boolean {
+  if (op.op === 'write' && op.expect === null) return now.kind === 'absent';
+  return markOf(now) === op.expect;
 }
 
 /** done: ran. skipped: opStillValid was false. failed: threw. not-run: an earlier op threw. */
@@ -154,34 +200,35 @@ export type OpOutcome = 'done' | 'skipped' | 'failed' | 'not-run';
 
 /**
  * Record after running `plan.ops` with `outcomes` (same order). Untouched entries of `plan.record`
- * are kept; an op's entry is recorded only where it still holds our target.
+ * are kept; an entry op's entry is recorded wherever it may still hold our mark.
  */
-export function settledRecord(plan: Pick<LinkPlan, 'ops' | 'record'>, outcomes: readonly OpOutcome[]): LinkRecord {
-  const record: Record<string, readonly string[]> = { ...plan.record };
+export function settledRecord(plan: Pick<OverridePlan, 'ops' | 'record'>, outcomes: readonly OpOutcome[]): OwnRecord {
+  const record: Record<string, readonly Mark[]> = { ...plan.record };
   plan.ops.forEach((op, i) => {
+    if (!isEntryOp(op)) return;
     const o = outcomes[i] ?? 'not-run';
     delete record[op.name];
-    if (op.op === 'link') {
-      if (o === 'done') record[op.name] = [op.target];
-    } else if (o === 'done') {
-      if (op.op === 'replace') record[op.name] = [op.target];
-    } else if (o === 'failed' && op.op === 'replace') {
-      // A failed rename leaves the old or the new target.
-      record[op.name] = [op.expect, op.target];
-    } else if (o === 'not-run' || o === 'failed') {
+    if (o === 'done' || o === 'skipped') {
+      if (o === 'done' && op.op === 'write') record[op.name] = [op.mark];
+    } else if (op.op === 'remove') {
+      record[op.name] = [op.expect];
+    } else if (o === 'failed') {
+      // A failed write may have renamed its temp file over the entry or not.
+      record[op.name] = op.expect === null ? [op.mark] : [op.expect, op.mark];
+    } else if (op.expect !== null) {
       record[op.name] = [op.expect];
     }
   });
   return record;
 }
 
-/** Record to write before any op runs: `before` plus every link/replace target, so a crash at any point leaves only recorded links. */
-export function intentRecord(before: LinkRecord, ops: readonly LinkOp[]): LinkRecord {
-  const record: Record<string, readonly string[]> = { ...before };
+/** Record to write before any op runs: `before` plus every write's mark, so a crash at any point leaves only recorded entries. */
+export function intentRecord(before: OwnRecord, ops: readonly OverrideOp[]): OwnRecord {
+  const record: Record<string, readonly Mark[]> = { ...before };
   for (const op of ops) {
-    if (op.op === 'remove') continue;
+    if (op.op !== 'write') continue;
     const have = Object.hasOwn(record, op.name) ? record[op.name] : [];
-    if (!have.includes(op.target)) record[op.name] = [...have, op.target];
+    if (!have.includes(op.mark)) record[op.name] = [...have, op.mark];
   }
   return record;
 }

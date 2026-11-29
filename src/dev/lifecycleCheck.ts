@@ -55,7 +55,7 @@ function fill(window: Adw.PreferencesWindow, settings: Gio.Settings, i: number):
     mode: 'dark', userThemes: { installed: true, enabled: true, state: 'active' }, perMonitorWallpaper: ext,
     userGtkCss: false, recordUnwritable: false, muralInstalled: true, muralLaunchFails: false,
     controlCenterInstalled: i % 2 === 0, controlCenterLaunchFails: false,
-  }, settings, fakeCatalog);
+  }, settings);
   addPage(window, settings, fakeCatalog, status, nightLight, () => status.destroy());
 }
 

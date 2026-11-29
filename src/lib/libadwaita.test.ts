@@ -1,246 +1,262 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  UNLINKED_ENTRIES, entriesToInspect, intentRecord, linkableEntries, opStillValid, parseLinkRecord, planLinks, serializeLinkRecord,
+  GTK_CSS, entriesToInspect, fileMark, gtkCssText, intentRecord, modeCssText, opStillValid, parseRecord, planOverride, serializeRecord,
   settledRecord, stateFileChange,
-  type ExistingEntry, type LinkPlanInput, type LinkRecord,
+  type EntryOp, type ExistingEntry, type ModeFileInput, type OverrideInput, type OwnRecord,
 } from './libadwaita.js';
+import type { Mode } from './scheme.js';
 
 const CFG = '/h/.config/gtk-4.0';
+const ST = '/h/.local/state/user-theme-sync';
 const A = '/usr/share/themes/A/gtk-4.0';
-const B = '/h/.themes/B/gtk-4.0';
+const H1 = 'a'.repeat(64);
+const H2 = 'b'.repeat(64);
+const OURS = { text: 'OURS', mark: fileMark(H1) };
 const absent: ExistingEntry = { kind: 'absent' };
 const other: ExistingEntry = { kind: 'other' };
 const link = (target: string): ExistingEntry => ({ kind: 'symlink', target });
+const file = (sha256: string): ExistingEntry => ({ kind: 'file', sha256 });
+const uri = (theme: string) => `file:///usr/share/themes/${theme}/gtk-4.0/gtk.css`;
 
-const fullA = { dir: A, entries: ['gtk.css', 'gtk-dark.css', 'assets', 'windows-assets'] };
 type Rec = Record<string, string | string[]>;
-/** Record with one target per entry given as a string. */
-const rec = (r: Rec): LinkRecord => Object.fromEntries(Object.entries(r).map(([n, t]) => [n, typeof t === 'string' ? [t] : t]));
+/** Record with one mark per entry given as a string. */
+const rec = (r: Rec): OwnRecord => Object.fromEntries(Object.entries(r).map(([n, t]) => [n, typeof t === 'string' ? [t] : t]));
+/** 0.2.0 record and links for theme A. */
 const recA: Rec = { assets: `${A}/assets`, 'gtk.css': `${A}/gtk.css`, 'windows-assets': `${A}/windows-assets` };
 const linkedA = { assets: link(`${A}/assets`), 'gtk.css': link(`${A}/gtk.css`), 'windows-assets': link(`${A}/windows-assets`) };
 
-const input = ({ record = {}, ...over }: Partial<Omit<LinkPlanInput, 'record'>> & { record?: Rec }): LinkPlanInput => ({
-  enabled: true, configDir: CFG, source: null, existing: {}, ...over, record: rec(record),
+const modeFile = (mode: Mode, theme: string | null, onDisk: string | null): ModeFileInput =>
+  ({ path: `${ST}/${mode}.css`, theme: theme ?? 'NoGtk4', themeCssUri: theme === null ? null : uri(theme), onDisk });
+/** Per-mode files already holding light=L, dark=D. */
+const settledModes = { light: modeFile('light', 'L', modeCssText(uri('L'))), dark: modeFile('dark', 'D', modeCssText(uri('D'))) };
+const noModes = { light: modeFile('light', 'L', null), dark: modeFile('dark', 'D', null) };
+
+const input = ({ record = {}, ...over }: Partial<Omit<OverrideInput, 'record'>> & { record?: Rec }): OverrideInput => ({
+  enabled: true, configDir: CFG, gtkCss: OURS, existing: {}, modes: noModes, ...over, record: rec(record),
+});
+const writeGtkCss = (expect: string | null) => ({ op: 'write', name: GTK_CSS, path: `${CFG}/gtk.css`, text: 'OURS', mark: OURS.mark, expect });
+const writeMode = (mode: Mode, theme: string) =>
+  ({ op: 'write-mode', mode, path: `${ST}/${mode}.css`, text: modeCssText(uri(theme)), theme, themed: true });
+
+test('gtkCssText: one import per mode under its media query; fixed text', () => {
+  const text = gtkCssText({ light: 'file:///s/light.css', dark: 'file:///s/dark.css' });
+  assert.match(text, /^\/\* .* \*\/\n/);
+  assert.equal(text.split('\n').slice(1).join('\n'),
+    '@media (prefers-color-scheme: light) { @import url("file:///s/light.css"); }\n'
+    + '@media (prefers-color-scheme: dark) { @import url("file:///s/dark.css"); }\n');
 });
 
-test('linkableEntries: all top-level entries except the denylist, sorted', () => {
-  assert.deepEqual(linkableEntries(['gtk.css', 'windows-assets', 'gtk-dark.css', 'assets', 'thumbnail.png']),
-    ['assets', 'gtk.css', 'thumbnail.png', 'windows-assets']);
-  assert.deepEqual(linkableEntries(['settings.ini', 'bookmarks', 'servers', 'gtk-dark.css', 'gtk.css']), ['gtk.css']);
-  assert.deepEqual([...UNLINKED_ENTRIES].sort(), ['bookmarks', 'gtk-dark.css', 'servers', 'settings.ini']);
-  assert.deepEqual(linkableEntries(['', '.', '..', 'a/b', 'gtk.css']), ['gtk.css']);
+test('modeCssText: import of the theme stylesheet, or empty; quotes and backslashes escaped', () => {
+  assert.equal(modeCssText('file:///t/A/gtk-4.0/gtk.css'), '@import url("file:///t/A/gtk-4.0/gtk.css");\n');
+  assert.equal(modeCssText(null), '');
+  assert.equal(modeCssText('file:///a"b\\c'), '@import url("file:///a\\"b\\\\c");\n');
 });
 
-test('entriesToInspect: record only when disabled; nothing when disabled with an empty record', () => {
-  assert.deepEqual(entriesToInspect(false, fullA, {}), []);
-  assert.deepEqual(entriesToInspect(false, fullA, rec({ 'gtk.css': `${A}/gtk.css` })), ['gtk.css']);
-  assert.deepEqual(entriesToInspect(true, fullA, rec({ old: '/x/old' })), ['assets', 'gtk.css', 'old', 'windows-assets']);
-  assert.deepEqual(entriesToInspect(true, null, {}), []);
+test('entriesToInspect: record, plus gtk.css when enabled', () => {
+  assert.deepEqual(entriesToInspect(false, {}), []);
+  assert.deepEqual(entriesToInspect(false, rec({ assets: `${A}/assets` })), ['assets']);
+  assert.deepEqual(entriesToInspect(true, rec(recA)), ['assets', 'gtk.css', 'windows-assets']);
+  assert.deepEqual(entriesToInspect(true, {}), ['gtk.css']);
 });
 
-test('parseLinkRecord: drops invalid names, non-absolute targets, bad JSON', () => {
-  assert.deepEqual(parseLinkRecord(null), {});
-  assert.deepEqual(parseLinkRecord('not json'), {});
-  assert.deepEqual(parseLinkRecord('["gtk.css"]'), {});
-  assert.deepEqual(parseLinkRecord('{"gtk.css":"/t/gtk.css","../x":"/t/x","a/b":"/t","rel":"t/rel","n":1,"..":"/t"}'),
+test('parseRecord: symlink targets and file hashes; drops invalid names, marks, bad JSON', () => {
+  assert.deepEqual(parseRecord(null), {});
+  assert.deepEqual(parseRecord('not json'), {});
+  assert.deepEqual(parseRecord('["gtk.css"]'), {});
+  assert.deepEqual(parseRecord('{"gtk.css":"/t/gtk.css","../x":"/t/x","a/b":"/t","rel":"t/rel","n":1,"..":"/t"}'),
     rec({ 'gtk.css': '/t/gtk.css' }));
-  assert.deepEqual(parseLinkRecord('{"a":["/t/a","/u/a"],"b":["/t/b","rel"],"c":[],"d":[1]}'), rec({ a: ['/t/a', '/u/a'] }));
+  assert.deepEqual(parseRecord('{"a":["/t/a","/u/a"],"b":["/t/b","rel"],"c":[],"d":[1]}'), rec({ a: ['/t/a', '/u/a'] }));
+  assert.deepEqual(parseRecord(`{"gtk.css":["/t/gtk.css","sha256:${H1}"],"x":"sha256:abc","y":"sha256:${H1.toUpperCase()}"}`),
+    rec({ 'gtk.css': ['/t/gtk.css', `sha256:${H1}`] }));
 });
 
-test('serializeLinkRecord round-trips, keys sorted; one target as a string', () => {
-  const text = serializeLinkRecord(rec({ 'gtk.css': '/t/gtk.css', assets: ['/t/assets', '/u/assets'] }));
-  assert.equal(text, '{\n  "assets": [\n    "/t/assets",\n    "/u/assets"\n  ],\n  "gtk.css": "/t/gtk.css"\n}\n');
-  assert.deepEqual(parseLinkRecord(text), rec({ assets: ['/t/assets', '/u/assets'], 'gtk.css': '/t/gtk.css' }));
+test('serializeRecord round-trips, keys sorted; one mark as a string', () => {
+  const r = rec({ 'gtk.css': `sha256:${H1}`, assets: ['/t/assets', '/u/assets'] });
+  const text = serializeRecord(r);
+  assert.equal(text, `{\n  "assets": [\n    "/t/assets",\n    "/u/assets"\n  ],\n  "gtk.css": "sha256:${H1}"\n}\n`);
+  assert.deepEqual(parseRecord(text), r);
 });
 
-test('fresh link of every entry except gtk-dark.css; record = what was linked', () => {
-  const existing = { assets: absent, 'gtk.css': absent, 'windows-assets': absent };
-  assert.deepEqual(planLinks(input({ source: fullA, existing })), {
-    status: 'linked', conflicts: [], record: rec(recA),
+test('fresh enable: per-mode files, then gtk.css; record = gtk.css hash only', () => {
+  const modes = { light: modeFile('light', 'L', null), dark: modeFile('dark', null, null) };
+  assert.deepEqual(planOverride(input({ modes, existing: { 'gtk.css': absent } })), {
+    status: 'active', conflicts: [], record: rec({ 'gtk.css': OURS.mark }),
     ops: [
-      { op: 'link', name: 'assets', path: `${CFG}/assets`, target: `${A}/assets` },
-      { op: 'link', name: 'gtk.css', path: `${CFG}/gtk.css`, target: `${A}/gtk.css` },
-      { op: 'link', name: 'windows-assets', path: `${CFG}/windows-assets`, target: `${A}/windows-assets` },
+      writeMode('light', 'L'),
+      { op: 'write-mode', mode: 'dark', path: `${ST}/dark.css`, text: '', theme: 'NoGtk4', themed: false },
+      writeGtkCss(null),
     ],
   });
 });
 
-test('already linked: no ops', () => {
-  assert.deepEqual(planLinks(input({ source: fullA, record: recA, existing: linkedA })),
-    { status: 'linked', conflicts: [], record: rec(recA), ops: [] });
+test('already active: no ops; a mode theme change rewrites only that per-mode file', () => {
+  const existing = { 'gtk.css': file(H1) };
+  assert.deepEqual(planOverride(input({ record: { 'gtk.css': OURS.mark }, existing, modes: settledModes })),
+    { status: 'active', conflicts: [], record: rec({ 'gtk.css': OURS.mark }), ops: [] });
+  const modes = { ...settledModes, dark: modeFile('dark', 'D2', modeCssText(uri('D'))) };
+  assert.deepEqual(planOverride(input({ record: { 'gtk.css': OURS.mark }, existing, modes })).ops, [writeMode('dark', 'D2')]);
 });
 
-test('switch theme: replace recorded links, remove recorded entries the new theme lacks', () => {
-  const plan = planLinks(input({ source: { dir: B, entries: ['gtk.css'] }, record: recA, existing: linkedA }));
-  assert.deepEqual(plan.ops, [
-    { op: 'remove', name: 'assets', path: `${CFG}/assets`, expect: `${A}/assets` },
-    { op: 'remove', name: 'windows-assets', path: `${CFG}/windows-assets`, expect: `${A}/windows-assets` },
-    { op: 'replace', name: 'gtk.css', path: `${CFG}/gtk.css`, target: `${B}/gtk.css`, expect: `${A}/gtk.css` },
-  ]);
-  assert.deepEqual(plan.record, rec({ 'gtk.css': `${B}/gtk.css` }));
+test('an empty per-mode file already empty needs no write', () => {
+  const modes = { ...settledModes, dark: modeFile('dark', null, '') };
+  assert.deepEqual(planOverride(input({ record: { 'gtk.css': OURS.mark }, existing: { 'gtk.css': file(H1) }, modes })).ops, []);
 });
 
-test('disabled: remove recorded links only; record emptied', () => {
-  const existing = { 'gtk.css': link(`${A}/gtk.css`) };
-  assert.deepEqual(planLinks(input({ enabled: false, source: fullA, record: { 'gtk.css': `${A}/gtk.css` }, existing })), {
-    status: 'disabled', conflicts: [], record: {}, ops: [{ op: 'remove', name: 'gtk.css', path: `${CFG}/gtk.css`, expect: `${A}/gtk.css` }],
-  });
+test('our gtk.css with an older text (other recorded hash) is rewritten in place', () => {
+  const plan = planOverride(input({ record: { 'gtk.css': fileMark(H2) }, existing: { 'gtk.css': file(H2) }, modes: settledModes }));
+  assert.deepEqual(plan.ops, [writeGtkCss(fileMark(H2))]);
 });
 
-test('disabled with an empty record: no ops even when theme-shaped links exist', () => {
-  const existing = { 'gtk.css': link(`${A}/gtk.css`), assets: link('../../.themes/B/gtk-4.0/assets') };
-  assert.deepEqual(planLinks(input({ enabled: false, source: fullA, existing })),
-    { status: 'disabled', conflicts: [], record: {}, ops: [] });
-});
-
-test('unrecorded links pointing into a theme are left alone (conflict, not removed)', () => {
-  const existing = { 'gtk.css': link(`${B}/gtk.css`), assets: link('../../.themes/B/gtk-4.0/assets'), 'windows-assets': absent };
-  assert.deepEqual(planLinks(input({ source: fullA, existing })),
-    { status: 'conflict', conflicts: ['assets', 'gtk.css'], record: {}, ops: [] });
-});
-
-test('unrecorded link equal to the wanted target is still foreign', () => {
-  const existing = { ...linkedA };
-  const plan = planLinks(input({ source: fullA, existing }));
-  assert.equal(plan.status, 'conflict');
-  assert.deepEqual(plan.ops, []);
-});
-
-test('unsupported (theme without gtk-4.0): remove recorded links', () => {
-  const plan = planLinks(input({ source: null, record: { assets: `${A}/assets` }, existing: { assets: link(`${A}/assets`) } }));
+test('migration from 0.2.0: recorded links removed, recorded gtk.css link replaced by our file', () => {
+  const plan = planOverride(input({ record: recA, existing: linkedA, modes: settledModes }));
   assert.deepEqual(plan, {
-    status: 'unsupported', conflicts: [], record: {}, ops: [{ op: 'remove', name: 'assets', path: `${CFG}/assets`, expect: `${A}/assets` }],
+    status: 'active', conflicts: [], record: rec({ 'gtk.css': OURS.mark }),
+    ops: [
+      { op: 'remove', name: 'assets', path: `${CFG}/assets`, expect: `${A}/assets` },
+      { op: 'remove', name: 'windows-assets', path: `${CFG}/windows-assets`, expect: `${A}/windows-assets` },
+      writeGtkCss(`${A}/gtk.css`),
+    ],
   });
 });
 
-test('recorded entry changed by the user: dropped from the record, untouched', () => {
-  const record = { 'gtk.css': `${A}/gtk.css`, assets: `${A}/assets` };
-  const existing = { 'gtk.css': link('/home/x/mine.css'), assets: other };
-  assert.deepEqual(planLinks(input({ enabled: false, record, existing })), { status: 'disabled', conflicts: [], record: {}, ops: [] });
-  const plan = planLinks(input({ source: { dir: B, entries: ['gtk.css'] }, record, existing }));
-  assert.deepEqual(plan, { status: 'conflict', conflicts: ['gtk.css'], record: {}, ops: [] });
+test('migration: recorded links changed by the user and unrecorded entries are left alone', () => {
+  const existing = { 'gtk.css': link(`${A}/gtk.css`), assets: link('/home/x/assets'), 'windows-assets': other };
+  const plan = planOverride(input({ record: recA, existing, modes: settledModes }));
+  assert.deepEqual(plan.ops, [writeGtkCss(`${A}/gtk.css`)]);
+  assert.deepEqual(entriesToInspect(true, rec(recA)), ['assets', 'gtk.css', 'windows-assets']);
 });
 
-test('recorded entry deleted by the user: relinked', () => {
-  const plan = planLinks(input({ source: { dir: A, entries: ['gtk.css'] }, record: { 'gtk.css': `${A}/gtk.css` }, existing: { 'gtk.css': absent } }));
-  assert.deepEqual(plan.ops, [{ op: 'link', name: 'gtk.css', path: `${CFG}/gtk.css`, target: `${A}/gtk.css` }]);
-});
-
-test('conflict: a foreign entry blocks all new links; recorded links are removed', () => {
-  const record = { 'gtk.css': `${B}/gtk.css` };
-  const existing = { 'gtk.css': link(`${B}/gtk.css`), assets: absent, 'windows-assets': other };
-  assert.deepEqual(planLinks(input({ source: fullA, record, existing })), {
-    status: 'conflict', conflicts: ['windows-assets'], record: {},
-    ops: [{ op: 'remove', name: 'gtk.css', path: `${CFG}/gtk.css`, expect: `${B}/gtk.css` }],
+test('migration with the override off: recorded links removed, nothing written', () => {
+  assert.deepEqual(planOverride(input({ enabled: false, record: recA, existing: linkedA })), {
+    status: 'disabled', conflicts: [], record: {},
+    ops: ['assets', 'gtk.css', 'windows-assets'].map(n => ({ op: 'remove', name: n, path: `${CFG}/${n}`, expect: `${A}/${n}` })),
   });
 });
 
-test('user GTK config files in gtk-4.0 are not conflicts (never linked)', () => {
-  const existing = { 'gtk.css': absent, 'settings.ini': other, bookmarks: other, servers: other };
-  const plan = planLinks(input({ source: { dir: A, entries: ['gtk.css', 'settings.ini', 'bookmarks', 'servers'] }, existing }));
-  assert.equal(plan.status, 'linked');
-  assert.deepEqual(plan.ops.map(o => o.name), ['gtk.css']);
+test('foreign gtk.css (file, symlink, dir, unrecorded copy of ours): conflict, untouched; ours removed', () => {
+  for (const occupant of [file(H2), link('/home/x/mine.css'), other, file(H1), link(`${A}/gtk.css`)]) {
+    const plan = planOverride(input({ existing: { 'gtk.css': occupant }, modes: settledModes }));
+    assert.deepEqual(plan, {
+      status: 'conflict', conflicts: ['gtk.css'], record: {},
+      ops: [{ op: 'remove-mode', mode: 'light', path: `${ST}/light.css` }, { op: 'remove-mode', mode: 'dark', path: `${ST}/dark.css` }],
+    }, JSON.stringify(occupant));
+  }
+  const plan = planOverride(input({ record: { 'gtk.css': OURS.mark, assets: `${A}/assets` },
+    existing: { 'gtk.css': file(H2), assets: link(`${A}/assets`) } }));
+  assert.deepEqual(plan, {
+    status: 'conflict', conflicts: ['gtk.css'], record: {},
+    ops: [{ op: 'remove', name: 'assets', path: `${CFG}/assets`, expect: `${A}/assets` }],
+  });
 });
 
-test('foreign gtk-dark.css is not a conflict (never linked)', () => {
-  const existing = { 'gtk.css': absent, 'gtk-dark.css': link('/usr/share/themes/Colloid/gtk-4.0/gtk-dark.css') };
-  assert.deepEqual(planLinks(input({ source: { dir: A, entries: ['gtk.css', 'gtk-dark.css'] }, existing })), {
-    status: 'linked', conflicts: [], record: rec({ 'gtk.css': `${A}/gtk.css` }),
-    ops: [{ op: 'link', name: 'gtk.css', path: `${CFG}/gtk.css`, target: `${A}/gtk.css` }],
+test('disabled: remove our gtk.css (hash match only) and the per-mode files', () => {
+  assert.deepEqual(planOverride(input({ enabled: false, record: { 'gtk.css': OURS.mark }, existing: { 'gtk.css': file(H1) }, modes: settledModes })), {
+    status: 'disabled', conflicts: [], record: {},
+    ops: [
+      { op: 'remove', name: 'gtk.css', path: `${CFG}/gtk.css`, expect: OURS.mark },
+      { op: 'remove-mode', mode: 'light', path: `${ST}/light.css` },
+      { op: 'remove-mode', mode: 'dark', path: `${ST}/dark.css` },
+    ],
   });
+  const edited = planOverride(input({ enabled: false, record: { 'gtk.css': OURS.mark }, existing: { 'gtk.css': file(H2) } }));
+  assert.deepEqual(edited, { status: 'disabled', conflicts: [], record: {}, ops: [] });
+});
+
+test('disabled with an empty record and no per-mode files: no ops', () => {
+  assert.deepEqual(planOverride(input({ enabled: false })), { status: 'disabled', conflicts: [], record: {}, ops: [] });
+});
+
+test('recorded gtk.css deleted by the user: written again', () => {
+  const plan = planOverride(input({ record: { 'gtk.css': OURS.mark }, existing: { 'gtk.css': absent }, modes: settledModes }));
+  assert.deepEqual(plan.ops, [writeGtkCss(null)]);
 });
 
 test('name missing from existing counts as foreign', () => {
-  assert.equal(planLinks(input({ source: { dir: A, entries: ['gtk.css'] } })).status, 'conflict');
-  assert.deepEqual(planLinks(input({ enabled: false, record: { 'gtk.css': `${A}/gtk.css` } })).ops, []);
+  assert.equal(planOverride(input({})).status, 'conflict');
+  assert.deepEqual(planOverride(input({ enabled: false, record: { 'gtk.css': OURS.mark } })).ops, []);
 });
 
-test('prototype-named entries are handled as plain names', () => {
-  const plan = planLinks(input({ source: { dir: A, entries: ['gtk.css', 'constructor'] }, existing: { 'gtk.css': absent } }));
-  assert.deepEqual(plan.conflicts, ['constructor']);
+test('prototype-named recorded entries are handled as plain names', () => {
+  const plan = planOverride(input({ record: { constructor: '/t/c' }, existing: { constructor: link('/t/c'), 'gtk.css': absent }, modes: settledModes }));
+  assert.deepEqual(plan.ops.map(o => o.op), ['remove', 'write']);
 });
 
-test('opStillValid: link needs absent; remove/replace need the expected target', () => {
-  const ln = { op: 'link', name: 'gtk.css', path: `${CFG}/gtk.css`, target: `${A}/gtk.css` } as const;
-  const rm = { op: 'remove', name: 'gtk.css', path: `${CFG}/gtk.css`, expect: `${A}/gtk.css` } as const;
-  const rp = { op: 'replace', name: 'gtk.css', path: `${CFG}/gtk.css`, target: `${B}/gtk.css`, expect: `${A}/gtk.css` } as const;
-  assert.equal(opStillValid(ln, absent), true);
-  assert.equal(opStillValid(ln, link(`${A}/gtk.css`)), false);
-  assert.equal(opStillValid(ln, other), false);
-  for (const op of [rm, rp]) {
+test('opStillValid: write with null expect needs absent; otherwise the expected mark', () => {
+  const fresh: EntryOp = { op: 'write', name: GTK_CSS, path: `${CFG}/gtk.css`, text: 'OURS', mark: OURS.mark, expect: null };
+  assert.equal(opStillValid(fresh, absent), true);
+  assert.equal(opStillValid(fresh, file(H1)), false);
+  assert.equal(opStillValid(fresh, other), false);
+  const replace: EntryOp = { ...fresh, expect: `${A}/gtk.css` };
+  const rmLink: EntryOp = { op: 'remove', name: 'assets', path: `${CFG}/assets`, expect: `${A}/gtk.css` };
+  for (const op of [replace, rmLink]) {
     assert.equal(opStillValid(op, link(`${A}/gtk.css`)), true);
     assert.equal(opStillValid(op, link('/home/x/mine.css')), false);
     assert.equal(opStillValid(op, other), false);
     assert.equal(opStillValid(op, absent), false);
   }
+  const rmFile: EntryOp = { op: 'remove', name: GTK_CSS, path: `${CFG}/gtk.css`, expect: OURS.mark };
+  assert.equal(opStillValid(rmFile, file(H1)), true);
+  assert.equal(opStillValid(rmFile, file(H2)), false);
+  assert.equal(opStillValid(rmFile, link(OURS.mark)), false);
 });
 
-test('settledRecord: all done = plan.record', () => {
-  const plan = planLinks(input({ source: { dir: B, entries: ['gtk.css', 'extra'] }, record: recA, existing: { ...linkedA, extra: absent } }));
+test('settledRecord: all done = plan.record; per-op outcomes', () => {
+  const plan = planOverride(input({ record: recA, existing: linkedA, modes: noModes }));
+  // remove assets, remove windows-assets, write-mode light, write-mode dark, write gtk.css
+  assert.deepEqual(plan.ops.map(o => o.op), ['remove', 'remove', 'write-mode', 'write-mode', 'write']);
   assert.deepEqual(settledRecord(plan, plan.ops.map(() => 'done')), plan.record);
-});
-
-test('settledRecord: per-op outcome', () => {
-  const plan = planLinks(input({ source: { dir: B, entries: ['gtk.css', 'new'] }, record: recA, existing: { ...linkedA, new: absent } }));
-  // ops: remove assets, remove windows-assets, replace gtk.css, link new
-  assert.deepEqual(plan.ops.map(o => `${o.op} ${o.name}`), ['remove assets', 'remove windows-assets', 'replace gtk.css', 'link new']);
-  assert.deepEqual(settledRecord(plan, ['done', 'skipped', 'skipped', 'skipped']), {});
   assert.deepEqual(settledRecord(plan, ['failed']), rec(recA));
-  // A failed rename leaves either target: both stay ours.
-  assert.deepEqual(settledRecord(plan, ['done', 'done', 'failed']), rec({ 'gtk.css': [`${A}/gtk.css`, `${B}/gtk.css`] }));
-  assert.deepEqual(settledRecord(plan, ['done', 'done', 'done', 'failed']), rec({ 'gtk.css': `${B}/gtk.css` }));
-  assert.deepEqual(settledRecord(plan, ['done', 'done', 'skipped', 'done']), rec({ new: `${B}/new` }));
+  assert.deepEqual(settledRecord(plan, ['done', 'skipped', 'failed']), rec({ 'gtk.css': `${A}/gtk.css` }));
+  // A failed write may have replaced the entry or not: both stay ours.
+  assert.deepEqual(settledRecord(plan, ['done', 'done', 'done', 'done', 'failed']), rec({ 'gtk.css': [`${A}/gtk.css`, OURS.mark] }));
+  assert.deepEqual(settledRecord(plan, ['done', 'done', 'done', 'done', 'skipped']), {});
+  const fresh = planOverride(input({ existing: { 'gtk.css': absent }, modes: settledModes }));
+  assert.deepEqual(settledRecord(fresh, ['failed']), rec({ 'gtk.css': OURS.mark }));
+  assert.deepEqual(settledRecord(fresh, ['not-run']), {});
 });
 
-test('settledRecord: untouched owned entries stay recorded', () => {
-  const plan = planLinks(input({ source: { dir: A, entries: ['gtk.css', 'assets'] }, record: { 'gtk.css': `${A}/gtk.css` }, existing: { 'gtk.css': link(`${A}/gtk.css`), assets: absent } }));
-  assert.deepEqual(settledRecord(plan, ['not-run']), rec({ 'gtk.css': `${A}/gtk.css` }));
-  assert.deepEqual(settledRecord(plan, ['done']), rec({ 'gtk.css': `${A}/gtk.css`, assets: `${A}/assets` }));
+test('settledRecord: untouched owned gtk.css stays recorded', () => {
+  const modes = { ...settledModes, dark: modeFile('dark', 'D2', null) };
+  const plan = planOverride(input({ record: { 'gtk.css': OURS.mark }, existing: { 'gtk.css': file(H1) }, modes }));
+  assert.deepEqual(settledRecord(plan, ['failed']), rec({ 'gtk.css': OURS.mark }));
 });
 
-test('either recorded target of an entry is ours; no op when it already holds the wanted one', () => {
-  const record = { 'gtk.css': [`${A}/gtk.css`, `${B}/gtk.css`] };
-  const onB = planLinks(input({ source: { dir: B, entries: ['gtk.css'] }, record, existing: { 'gtk.css': link(`${B}/gtk.css`) } }));
-  assert.deepEqual(onB, { status: 'linked', conflicts: [], record: rec({ 'gtk.css': `${B}/gtk.css` }), ops: [] });
-  const onA = planLinks(input({ source: { dir: B, entries: ['gtk.css'] }, record, existing: { 'gtk.css': link(`${A}/gtk.css`) } }));
-  assert.deepEqual(onA.ops, [{ op: 'replace', name: 'gtk.css', path: `${CFG}/gtk.css`, target: `${B}/gtk.css`, expect: `${A}/gtk.css` }]);
-  const off = planLinks(input({ enabled: false, record, existing: { 'gtk.css': link(`${B}/gtk.css`) } }));
-  assert.deepEqual(off.ops, [{ op: 'remove', name: 'gtk.css', path: `${CFG}/gtk.css`, expect: `${B}/gtk.css` }]);
-});
-
-test('intentRecord: previous record plus every link/replace target; removes keep their entry', () => {
-  const plan = planLinks(input({ source: { dir: B, entries: ['gtk.css', 'new'] }, record: recA, existing: { ...linkedA, new: absent } }));
-  assert.deepEqual(intentRecord(rec(recA), plan.ops), rec({
-    ...recA, 'gtk.css': [`${A}/gtk.css`, `${B}/gtk.css`], new: `${B}/new`,
-  }));
+test('intentRecord: previous record plus every write mark; removes keep their entry', () => {
+  const plan = planOverride(input({ record: recA, existing: linkedA, modes: settledModes }));
+  assert.deepEqual(intentRecord(rec(recA), plan.ops), rec({ ...recA, 'gtk.css': [`${A}/gtk.css`, OURS.mark] }));
   assert.deepEqual(intentRecord(rec(recA), []), rec(recA));
-  assert.deepEqual(intentRecord(rec({ x: '/old/x' }), [{ op: 'link', name: 'x', path: `${CFG}/x`, target: '/old/x' }]), rec({ x: '/old/x' }));
+  assert.deepEqual(intentRecord(rec({ 'gtk.css': OURS.mark }), [writeGtkCss(OURS.mark) as EntryOp]), rec({ 'gtk.css': OURS.mark }));
 });
 
-test('intent record covers every crash point of a sync', () => {
-  // Whatever subset of ops ran before a crash, the next plan owns every entry we left.
-  const before = rec(recA);
-  const plan = planLinks(input({ source: { dir: B, entries: ['gtk.css', 'new'] }, record: recA, existing: { ...linkedA, new: absent } }));
-  const intent = intentRecord(before, plan.ops);
+test('intent record covers every crash point of a migration', () => {
+  const plan = planOverride(input({ record: recA, existing: linkedA, modes: noModes }));
+  const intent = intentRecord(rec(recA), plan.ops);
   for (let ran = 0; ran <= plan.ops.length; ran++) {
-    const existing: Record<string, ExistingEntry> = { ...linkedA, new: absent };
-    for (const op of plan.ops.slice(0, ran)) existing[op.name] = op.op === 'remove' ? absent : link(op.target);
-    const next = planLinks({ enabled: true, configDir: CFG, source: { dir: B, entries: ['gtk.css', 'new'] }, record: intent, existing });
-    assert.equal(next.status, 'linked', `after ${ran} ops`);
+    const existing: Record<string, ExistingEntry> = { ...linkedA };
+    const modes: Record<Mode, ModeFileInput> = { ...noModes };
+    for (const op of plan.ops.slice(0, ran)) {
+      if (op.op === 'remove') existing[op.name] = absent;
+      else if (op.op === 'write') existing[op.name] = file(H1);
+      else if (op.op === 'write-mode') modes[op.mode] = { ...modes[op.mode], onDisk: op.text };
+    }
+    const next = planOverride({ enabled: true, configDir: CFG, gtkCss: OURS, record: intent, existing, modes });
+    assert.equal(next.status, 'active', `after ${ran} ops`);
     assert.deepEqual(next.record, plan.record, `after ${ran} ops`);
+    const off = planOverride({ enabled: false, configDir: CFG, gtkCss: OURS, record: intent, existing, modes });
+    assert.deepEqual(off.ops.filter(o => o.op === 'remove').map(o => o.name).sort(),
+      Object.keys(existing).filter(n => existing[n].kind !== 'absent').sort(), `off after ${ran} ops`);
   }
 });
 
 test('stateFileChange: corrupt file is rewritten or removed; canonical file left alone', () => {
-  const r = rec({ 'gtk.css': '/t/gtk.css' });
-  const text = serializeLinkRecord(r);
+  const r = rec({ 'gtk.css': OURS.mark });
+  const text = serializeRecord(r);
   assert.equal(stateFileChange(null, {}), null);
   assert.equal(stateFileChange(text, r), null);
   assert.deepEqual(stateFileChange(null, r), { text });
   assert.deepEqual(stateFileChange(text, {}), { text: null });
-  assert.deepEqual(parseLinkRecord('{garbage'), {});
   assert.deepEqual(stateFileChange('{garbage', {}), { text: null });
   assert.deepEqual(stateFileChange('{garbage', r), { text });
-  assert.deepEqual(stateFileChange('{"gtk.css":"/t/gtk.css","bad":"rel"}', r), { text });
+  assert.deepEqual(stateFileChange(`{"gtk.css":"${OURS.mark}","bad":"rel"}`, r), { text });
 });

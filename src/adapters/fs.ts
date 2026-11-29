@@ -37,7 +37,12 @@ export function readText(path: string): string | null {
   }
 }
 
-/** What occupies `path`, without following a symlink. */
+/** Hex SHA-256 of `text` as UTF-8. */
+export function sha256Hex(text: string): string {
+  return GLib.compute_checksum_for_string(GLib.ChecksumType.SHA256, text, -1) ?? '';
+}
+
+/** What occupies `path`, without following a symlink; a regular file is hashed (unreadable: other). */
 export function inspectEntry(path: string): ExistingEntry {
   let info: Gio.FileInfo;
   try {
@@ -46,50 +51,25 @@ export function inspectEntry(path: string): ExistingEntry {
     if (e instanceof GLib.Error && e.matches(Gio.IOErrorEnum, Gio.IOErrorEnum.NOT_FOUND)) return { kind: 'absent' };
     throw e;
   }
-  if (info.get_file_type() === Gio.FileType.SYMBOLIC_LINK) return { kind: 'symlink', target: info.get_symlink_target() ?? '' };
-  return { kind: 'other' };
+  const type = info.get_file_type();
+  if (type === Gio.FileType.SYMBOLIC_LINK) return { kind: 'symlink', target: info.get_symlink_target() ?? '' };
+  if (type !== Gio.FileType.REGULAR) return { kind: 'other' };
+  try {
+    const [, bytes] = GLib.file_get_contents(path);
+    return { kind: 'file', sha256: GLib.compute_checksum_for_bytes(GLib.ChecksumType.SHA256, bytes) ?? '' };
+  } catch {
+    return { kind: 'other' };
+  }
 }
 
-export function makeDirs(path: string): void {
-  GLib.mkdir_with_parents(path, 0o755);
-}
-
-export function makeSymlink(path: string, target: string): void {
-  Gio.File.new_for_path(path).make_symbolic_link(target, null);
+/** file:// URI of `path` (reserved characters percent-encoded). */
+export function fileUri(path: string): string {
+  return Gio.File.new_for_path(path).get_uri();
 }
 
 /** Deletes `path` itself (a symlink is removed, not its target). */
 export function removePath(path: string): void {
   Gio.File.new_for_path(path).delete(null);
-}
-
-/** Names of all entries in `dir` (any type); [] when unreadable. */
-export function listNames(dir: string): string[] {
-  const names: string[] = [];
-  try {
-    const en = Gio.File.new_for_path(dir).enumerate_children('standard::name', Gio.FileQueryInfoFlags.NOFOLLOW_SYMLINKS, null);
-    for (let info = en.next_file(null); info !== null; info = en.next_file(null)) names.push(info.get_name());
-    en.close(null);
-  } catch {
-    // Missing or unreadable dir: no entries.
-  }
-  return names;
-}
-
-/**
- * Atomically points the symlink at `path` to `target`: a symlink made at a temp name in the
- * same dir is renamed over `path` (rename(2); an existing symlink is replaced, not followed).
- */
-export function replaceSymlink(path: string, target: string): void {
-  const dest = Gio.File.new_for_path(path);
-  const tmp = Gio.File.new_for_path(`${GLib.path_get_dirname(path)}/.${GLib.path_get_basename(path)}.${GLib.uuid_string_random()}.tmp`);
-  tmp.make_symbolic_link(target, null);
-  try {
-    tmp.move(dest, Gio.FileCopyFlags.OVERWRITE | Gio.FileCopyFlags.NOFOLLOW_SYMLINKS, null, null);
-  } catch (e) {
-    tmp.delete(null);
-    throw e;
-  }
 }
 
 /** Writes `text` to `path` atomically (GLib temp file + rename), creating parent dirs. */
