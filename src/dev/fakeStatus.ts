@@ -13,7 +13,7 @@ export interface FakeEnv {
   perMonitorWallpaper: ExtensionStatus;
   /** A user-owned ~/.config/gtk-4.0/gtk.css exists. */
   userGtkCss: boolean;
-  /** The link record (~/.local/state/user-theme-sync/libadwaita-links.json) cannot be written. */
+  /** The override's record (~/.local/state/user-theme-sync/libadwaita-links.json) cannot be written. */
   recordUnwritable: boolean;
   muralInstalled: boolean;
   /** openMural() throws. */
@@ -24,9 +24,9 @@ export interface FakeEnv {
 }
 
 /**
- * Fake PrefsStatus for the dev host. libadwaita status imitates planLinks for the active mode:
- * disabled, then unsupported (theme without GTK 4 styles), then conflict, then error (record not
- * writable), else linked.
+ * Fake PrefsStatus for the dev host. libadwaita status imitates planOverride: disabled, then
+ * conflict, then error (record not writable), else active; `themed` per mode from the fake
+ * catalog's libadwaita flag of that mode's Legacy apps theme.
  */
 export class FakeStatus implements PrefsStatus {
   private listeners: (() => void)[] = [];
@@ -97,14 +97,14 @@ export class FakeStatus implements PrefsStatus {
   }
 
   private libadwaita(): StatusSnapshot['libadwaita'] {
-    if (!this.settings.get_boolean(LIBADWAITA_ENABLED_KEY)) return { status: 'disabled', conflicts: [] };
-    const id = this.settings.get_string(settingsKey('gtk', this.env.mode));
-    if (!this.catalog.list('gtk').find((t) => t.id === id)?.libadwaita) return { status: 'unsupported', conflicts: [] };
-    if (this.env.userGtkCss) return { status: 'conflict', conflicts: ['gtk.css'] };
+    const has = (mode: Mode) => this.catalog.list('gtk').find((t) => t.id === this.settings.get_string(settingsKey('gtk', mode)))?.libadwaita === true;
+    const themed = { light: has('light'), dark: has('dark') };
+    if (!this.settings.get_boolean(LIBADWAITA_ENABLED_KEY)) return { status: 'disabled', conflicts: [], themed };
+    if (this.env.userGtkCss) return { status: 'conflict', conflicts: ['gtk.css'], themed };
     if (this.env.recordUnwritable) {
-      return { status: 'error', conflicts: [], error: 'cannot write the link record: ~/.local/state/user-theme-sync is not a directory' };
+      return { status: 'error', conflicts: [], themed, error: 'cannot write the record: ~/.local/state/user-theme-sync is not a directory' };
     }
-    return { status: 'linked', conflicts: [] };
+    return { status: 'active', conflicts: [], themed };
   }
 
   private emit(): void {

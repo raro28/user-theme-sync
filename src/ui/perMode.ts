@@ -4,11 +4,11 @@ import Gtk from 'gi://Gtk?version=4.0';
 import type { SignalConnections } from '../adapters/signals.js';
 import type { Catalog } from '../lib/catalog.js';
 import { themeChoices } from '../lib/choices.js';
-import type { Mode } from '../lib/scheme.js';
+import { MODES, type Mode } from '../lib/scheme.js';
 import { settingsKey } from '../lib/targets.js';
 import { bindThemeKey, nameExpression } from './bind.js';
 import { showForMode, type ModeView } from './modeView.js';
-import { MODE_ICON, MODE_LABEL, MODES, TARGETS, type TargetMeta } from './targets.js';
+import { MODE_ICON, MODE_LABEL, TARGETS, type TargetMeta } from './targets.js';
 import type { PrefsStatus } from './types.js';
 
 /** Light/Dark toggle group selecting the mode being edited; the system mode is badged. */

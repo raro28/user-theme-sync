@@ -11,8 +11,6 @@ export const TARGETS: TargetMeta[] = [
   { id: 'shell', title: 'Shell', subtitle: 'Loaded by the User Themes extension' },
 ];
 
-export const MODES: Mode[] = ['light', 'dark'];
-
 export const MODE_LABEL: Record<Mode, string> = { light: 'Light', dark: 'Dark' };
 export const MODE_ICON: Record<Mode, string> = {
   light: 'weather-clear-symbolic',

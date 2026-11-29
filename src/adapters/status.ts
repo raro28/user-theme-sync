@@ -1,13 +1,13 @@
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import { extensionRunState, type ExtensionRunState, type ExtensionStatus, type UserThemesStatus } from '../lib/extensions.js';
-import type { LinkPlan } from '../lib/libadwaita.js';
+import type { OverridePlan } from '../lib/libadwaita.js';
 import type { Mode } from '../lib/scheme.js';
 import {
   COLOR_SCHEME_KEY, DISABLED_EXTENSIONS_KEY, ENABLED_EXTENSIONS_KEY, INTERFACE_SCHEMA, PER_MONITOR_WALLPAPER_UUID, SHELL_SCHEMA,
   USER_THEME_UUID,
 } from '../lib/targets.js';
-import { gtk4ConfigDir, libadwaitaStatePath } from './env.js';
+import { gtk4ConfigDir, libadwaitaStateDir } from './env.js';
 import { libadwaitaStatus } from './libadwaita.js';
 import { controlCenterApp } from './controlCenter.js';
 import { muralApp } from './mural.js';
@@ -15,8 +15,8 @@ import { currentMode, perMonitorWallpaperStatus, userThemesStatus } from './sett
 import { SignalConnections } from './signals.js';
 
 /**
- * Delay before re-querying after a change of this extension's keys or color-scheme, so the shell's
- * link sync has run, and after the last file event in a watched dir.
+ * Delay before re-querying after a change of this extension's keys, so the shell's libadwaita
+ * sync has run, and after the last file event in a watched dir.
  */
 const SETTLE_MS = 300;
 
@@ -60,8 +60,8 @@ export interface StatusSnapshot {
   mode: Mode;
   userThemes: UserThemesStatus;
   perMonitorWallpaper: ExtensionStatus;
-  /** For the active mode's Legacy apps theme. */
-  libadwaita: Pick<LinkPlan, 'status' | 'conflicts' | 'error'>;
+  /** The libadwaita override for both modes' Legacy apps themes. */
+  libadwaita: Pick<OverridePlan, 'status' | 'conflicts' | 'error' | 'themed'>;
   /** The Mural app (`dev.muy.Mural.desktop`) is installed. */
   muralInstalled: boolean;
   /** GNOME Settings (`org.gnome.Settings.desktop`) is installed. */
@@ -71,8 +71,8 @@ export interface StatusSnapshot {
 /**
  * Status for the prefs process, kept current: re-queried at once on color-scheme and
  * enabled-/disabled-extensions changes and on the shell's ExtensionStateChanged for User Themes or
- * Per-Monitor Wallpaper, and SETTLE_MS after a change of `settings` or
- * color-scheme or the last file event in the gtk-4.0 config dir or the link record's dir.
+ * Per-Monitor Wallpaper, and SETTLE_MS after a change of `settings` or the last file event in the
+ * gtk-4.0 config dir or the override's state dir.
  * Each extension's `state` comes from an async GetExtensionInfo started by each re-query (the
  * previous calls are cancelled); until it replies the snapshot keeps the last state ('unknown' at
  * first), and the reply re-notifies the subscribers when the state changed.
@@ -101,13 +101,10 @@ export class LiveStatus {
         if (isWatched(uuid)) this.refresh();
       }) ?? 0;
     this.signals.add(settings, settings.connect('changed', () => this.refreshSoon()));
-    this.signals.add(this.iface, this.iface.connect(`changed::${COLOR_SCHEME_KEY}`, () => {
-      this.refresh();
-      this.refreshSoon();
-    }));
+    this.signals.add(this.iface, this.iface.connect(`changed::${COLOR_SCHEME_KEY}`, () => this.refresh()));
     for (const key of [ENABLED_EXTENSIONS_KEY, DISABLED_EXTENSIONS_KEY])
       this.signals.add(this.shell, this.shell.connect(`changed::${key}`, () => this.refresh()));
-    for (const dir of [gtk4ConfigDir(), GLib.path_get_dirname(libadwaitaStatePath())]) this.watch(dir);
+    for (const dir of [gtk4ConfigDir(), libadwaitaStateDir()]) this.watch(dir);
   }
 
   snapshot(): StatusSnapshot {

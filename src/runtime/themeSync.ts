@@ -1,9 +1,10 @@
 import Gio from 'gi://Gio';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
-import { syncLibadwaita } from '../adapters/libadwaita.js';
+import { modeThemes, syncLibadwaita } from '../adapters/libadwaita.js';
 import { applyWrites, currentMode, readSnapshot } from '../adapters/settings.js';
 import type { TargetId } from '../lib/catalog.js';
 import { EXTENSION_STATE } from '../lib/extensions.js';
+import type { OverrideOp } from '../lib/libadwaita.js';
 import { effectOfKeyChange, planApply, splitDeferred } from '../lib/plan.js';
 import { COLOR_SCHEME_KEY, INTERFACE_SCHEMA, LIBADWAITA_ENABLED_KEY, TARGET_IDS, USER_THEME_UUID, settingsKey } from '../lib/targets.js';
 
@@ -11,6 +12,12 @@ const TAG = '[user-theme-sync]';
 
 /** `Main.sessionMode.isLocked`; @girs/gnome-shell 51's SessionMode fields interface does not merge into the generic class. */
 const isLocked = (): boolean => (Main.sessionMode as unknown as { isLocked: boolean }).isLocked;
+
+/** Log text for a completed override op. */
+function opSummary(op: OverrideOp): string {
+  if (op.op !== 'write-mode') return `${op.op} ${op.path}`;
+  return `${op.op} ${op.path}: ${op.themed ? op.theme : `stock Adwaita (${op.theme || 'no theme'} has no gtk-4.0/gtk.css)`}`;
+}
 
 /** User Themes is loaded and its state is ACTIVE (its `changed::name` handler has live settings). */
 function userThemesActive(): boolean {
@@ -22,7 +29,8 @@ function userThemesActive(): boolean {
  * Applies the active mode's values on start, on each color-scheme change, and when one of this
  * extension's keys that affects the active mode changes. The shell target is deferred while the
  * screen is locked or User Themes is not ACTIVE; it is applied for the then-active mode once
- * User Themes is ACTIVE and the screen is unlocked.
+ * User Themes is ACTIVE and the screen is unlocked. The libadwaita override covers both modes, so
+ * it is synced on start and on a change of its keys only.
  */
 export class ThemeSync {
   private readonly iface = new Gio.Settings({ schema_id: INTERFACE_SCHEMA });
@@ -35,7 +43,7 @@ export class ThemeSync {
   constructor(private readonly settings: Gio.Settings) {}
 
   start(): void {
-    this.ifaceId = this.iface.connect(`changed::${COLOR_SCHEME_KEY}`, () => this.apply(TARGET_IDS, true));
+    this.ifaceId = this.iface.connect(`changed::${COLOR_SCHEME_KEY}`, () => this.apply(TARGET_IDS, false));
     this.ids.push(this.settings.connect('changed', (_s: Gio.Settings, key: string) => {
       const effect = effectOfKeyChange(key, currentMode(this.iface));
       this.apply(effect.targets, effect.libadwaita);
@@ -88,12 +96,12 @@ export class ThemeSync {
     }
     if (!libadwaita) return;
     try {
-      const plan = syncLibadwaita(this.settings.get_string(settingsKey('gtk', mode)), this.settings.get_boolean(LIBADWAITA_ENABLED_KEY));
+      const plan = syncLibadwaita(modeThemes(this.settings), this.settings.get_boolean(LIBADWAITA_ENABLED_KEY));
       if (plan.status === 'error') console.error(`${TAG} libadwaita: ${plan.error}`);
       if (plan.conflicts.length > 0) console.warn(`${TAG} libadwaita: not ours, left untouched: ${plan.conflicts.join(', ')}`);
       plan.ops.forEach((op, i) => {
         if (plan.outcomes[i] === 'skipped') console.warn(`${TAG} libadwaita: changed since planning, left untouched: ${op.path}`);
-        else if (plan.outcomes[i] === 'done') console.log(`${TAG} libadwaita: ${op.op} ${op.path}${op.op === 'remove' ? '' : ` -> ${op.target}`}`);
+        else if (plan.outcomes[i] === 'done') console.log(`${TAG} libadwaita: ${opSummary(op)}`);
       });
     } catch (e) {
       console.error(`${TAG} libadwaita sync failed: ${e}`);

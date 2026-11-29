@@ -24,7 +24,7 @@ shows live User Themes and libadwaita status (verified headless, see "Runtime ve
 | `icons` | Icons | `org.gnome.desktop.interface icon-theme` | `icon-theme-enabled`, `icon-theme-light`, `icon-theme-dark` |
 | `cursor` | Cursor | `org.gnome.desktop.interface cursor-theme` | `cursor-theme-enabled`, `cursor-theme-light`, `cursor-theme-dark` |
 | `shell` | Shell | `org.gnome.shell.extensions.user-theme name` | `shell-theme-enabled`, `shell-theme-light`, `shell-theme-dark` |
-| — | libadwaita override | symlinks in `$XDG_CONFIG_HOME/gtk-4.0/` (see "libadwaita override") | `libadwaita-enabled`; theme from `gtk-theme-<mode>` |
+| — | libadwaita override | `$XDG_CONFIG_HOME/gtk-4.0/gtk.css` and per-mode files in `$XDG_STATE_HOME/user-theme-sync/` (see "libadwaita override") | `libadwaita-enabled`; themes from `gtk-theme-light`, `gtk-theme-dark` |
 | — | Wallpaper | not written on a mode flip (see "Relationship to per-monitor-wallpaper and Mural") | — |
 | — | Dark Style Follows Night Light | `org.gnome.desktop.interface color-scheme` (the input of every row above; see "Night Light follow") | `follow-night-light` |
 
@@ -34,9 +34,10 @@ value for the active mode is written; a key already holding the value is not rew
 value is skipped for `gtk`, `icons`, `cursor` (unset) and written for `shell`, where `''` is the
 `Default` choice (`TargetSpec.emptyIsValue`; User Themes' `_changeTheme()` sets
 `Main.setThemeStylesheet(null)` for an empty name). A change of `<t>-enabled` or `<t>-<active mode>` re-applies target `t` at once;
-`<t>-<inactive mode>` writes nothing. `gtk-theme-<active mode>` and `libadwaita-enabled` re-sync
-the libadwaita links. Nothing else is written, so a hand-set `gtk-theme` stays until the next
-trigger. Extension disable writes nothing and leaves the links in place.
+`<t>-<inactive mode>` writes nothing. `gtk-theme-light`, `gtk-theme-dark` and `libadwaita-enabled`
+re-sync the libadwaita override (both modes); a `color-scheme` change does not. Nothing else is
+written, so a hand-set `gtk-theme` stays until the next trigger. Extension disable writes nothing
+and leaves the override files in place.
 
 The shell target is written only while the screen is unlocked and User Themes' extension state is
 `ACTIVE` (`Main.extensionManager.lookup(uuid).state`); otherwise it is deferred (`splitDeferred`,
@@ -48,7 +49,7 @@ verification"; absent and error state: from the code). Reason: its `disable()` (
 has `session-modes` `["user"]`, or when the user disables it) leaves its `changed::name` handler
 connected with `_settings` null, so a `name` write while it is not `ACTIVE` logs `JS ERROR:
 TypeError: can't access property "get_string", this._settings is null`. The other targets and the
-libadwaita links are applied meanwhile.
+libadwaita override are applied meanwhile.
 
 ## Chat format
 
@@ -81,10 +82,10 @@ Clean architecture: logic in `src/lib/`, thin adapters around it, entry points t
 The GUI connects to the backend and holds no logic.
 
 - `src/lib/` — pure logic. No `gi://` or `resource://` imports. Unit-tested
-  (`*.test.ts`, `node --test`). `scheme.ts` (mode), `targets.ts` (key mapping), `plan.ts`
+  (`*.test.ts`, `node --test`). `scheme.ts` (mode, `MODES`), `targets.ts` (key mapping), `plan.ts`
   (`planApply`, `effectOfKeyChange`, `splitDeferred`), `catalog.ts` (theme classification, `buildCatalog`),
-  `libadwaita.ts` (`planLinks` over the link record, record parse/serialize, `UNLINKED_ENTRIES`,
-  `intentRecord`, `opStillValid`, `settledRecord`, `stateFileChange`), `paths.ts` (search
+  `libadwaita.ts` (`gtkCssText`, `modeCssText`, `planOverride` over the record, record
+  parse/serialize, `intentRecord`, `opStillValid`, `settledRecord`, `stateFileChange`), `paths.ts` (search
   paths, path normalization), `choices.ts` (`themeChoices`, the items of a per-mode theme row),
   `extensions.ts` (`extensionRunState`, `ExtensionStatus` (= `UserThemesStatus`),
   `extensionProblem`, `userThemesBannerKind`, `enableExtensionLists`), `nightLight.ts` (the keys and
@@ -95,7 +96,7 @@ The GUI connects to the backend and holds no logic.
   processes: Gio/GioUnix/GLib/GObject imports only. `fs.ts`, `env.ts` (GLib dirs), `catalog.ts`
   (`loadCatalog`), `settings.ts` (`readSnapshot`, `currentMode`, `applyWrites`, `lookupSchema`,
   `userThemesStatus` and `perMonitorWallpaperStatus` (installed, enabled), `enableUserThemes`),
-  `libadwaita.ts` (`inspectLibadwaita`, `syncLibadwaita`,
+  `libadwaita.ts` (`themeGtk4Css`, `modeThemes`, `inspectLibadwaita`, `syncLibadwaita`,
   `libadwaitaStatus`), `signals.ts` (`SignalConnections`: handler ids, one `disconnectAll()`),
   `mural.ts` (`muralApp`; `launchMural(context)`: launches the Mural app via
   `GioUnix.DesktopAppInfo` with the caller's `Gio.AppLaunchContext`, throws when it is not
@@ -195,71 +196,102 @@ gets the item `<value> (not installed)` after the `''` item, and the row selects
 
 ## libadwaita override
 
-Opt-in (`libadwaita-enabled`, default `false`). Theme: `gtk-theme-<active mode>`, independent of
-`gtk-theme-enabled`. The source is the first theme root holding `<theme>/gtk-4.0/gtk.css`; every
-top-level entry there except `UNLINKED_ENTRIES` (`linkableEntries`: `gtk-dark.css`, which GTK4
-does not load, see below; `settings.ini`, `bookmarks`, `servers`, which are user GTK config files)
-is symlinked (absolute target) from `$XDG_CONFIG_HOME/gtk-4.0/`, e.g. `gtk.css`, `assets`,
-`windows-assets`, `thumbnail.png` for WhiteSur. A WhiteSur-like theme with only `gtk.css` and
-`assets` linked made a libadwaita window with a header bar log 6 `Gtk-CRITICAL
-gtk_css_section_get_bytes: assertion 'section != NULL'` (its `-gtk-scaled(url("windows-assets/…"))`
-title buttons); with the full set linked, 0.
+Opt-in (`libadwaita-enabled`, default `false`). Themes: `gtk-theme-light` and `gtk-theme-dark`,
+independent of `gtk-theme-enabled`. Both modes are kept in place at all times, so a `color-scheme`
+change writes nothing. Files (`src/lib/libadwaita.ts` builds the texts; URIs from
+`Gio.File.get_uri()`, which percent-encodes `"` and `\`):
+
+- `$XDG_CONFIG_HOME/gtk-4.0/gtk.css` (`gtkCssText`): a regular file with a comment line and
+  `@media (prefers-color-scheme: light) { @import url("<uri of light.css>"); }`, the same for
+  dark. Its text depends only on the state dir, so it is written once.
+- `$XDG_STATE_HOME/user-theme-sync/{light,dark}.css` (`modeCssText`, `libadwaitaModeCssPath`):
+  `@import url("<uri of <theme root>/<theme>/gtk-4.0/gtk.css>");` for the first theme root holding
+  it (`themeGtk4Css`), empty when the mode's theme is empty or has none (stock Adwaita for that
+  mode). Kept current while `libadwaita-enabled` is true, whoever owns `gtk.css` (a user-edited
+  copy of ours still imports them); rewritten only when the text changes.
 
 Ownership is by record. `$XDG_STATE_HOME/user-theme-sync/libadwaita-links.json`
-(`GLib.get_user_state_dir()`, `libadwaitaStatePath()`) maps entry name → the absolute target this
-extension wrote (a string), or the old and new targets while a replace is in flight (an array). An
-entry is ours only if it is recorded and its `readlink` equals one of its recorded targets;
-anything else is foreign and is never removed or replaced, whatever it points at. A recorded entry
-that no longer matches is dropped from the record. `planLinks` (`src/lib/libadwaita.ts`) takes the
-record and returns the new one. `syncLibadwaita` (`src/adapters/libadwaita.ts`) does only I/O;
+(`libadwaitaRecordPath()`; the name is 0.2.0's) maps an entry name of `$XDG_CONFIG_HOME/gtk-4.0`
+to its marks: `sha256:<hex>` of a regular file this extension wrote, or an absolute symlink target
+(0.2.0's links); an array while a replace is in flight. An entry is ours only if it is recorded and
+holds one of its marks (a regular file with that SHA-256, or a symlink with that absolute target).
+While enabled, a regular `gtk.css` whose bytes equal the current `gtkCssText` is ours as well
+(adopted and recorded: a lost, cleared or unparseable record heals at the next sync). Anything
+else is foreign and is never removed or replaced. A recorded entry that no longer matches
+is dropped from the record. The per-mode files are not recorded: their dir belongs to this
+extension. `planOverride` (`src/lib/libadwaita.ts`) takes the record and returns the new one, which
+is at most `gtk.css` → its hash. `syncLibadwaita` (`src/adapters/libadwaita.ts`) does only I/O;
 every decision is in `src/lib/libadwaita.ts`:
 
-1. Record before act: when the plan has ops, the state file is first written with `intentRecord`
-   (previous record ∪ every link/replace target). If that write fails, no fs op runs and the
-   status is `error`. A crash or failed op at any later point therefore leaves only links the
-   next sync owns.
-2. Each op re-checks the entry right before acting (`opStillValid`: a link needs it absent;
-   remove/replace need `readlink` = the planned `expect`); a changed entry is skipped and logged.
-   A relink creates the symlink at a temp name in the same dir and renames it over the old link
-   (`Gio.File.move`, `OVERWRITE | NOFOLLOW_SYMLINKS`; verified: the temp's inode becomes the
-   link's, and a symlink to a directory is replaced, not followed).
-3. The state file is rewritten to `settledRecord` (from per-op outcomes; also when an op throws)
+1. Plan. Enabled: remove every owned entry but `gtk.css` (0.2.0's recorded links: `assets`,
+   `windows-assets`, `thumbnail.png`, …) and write each per-mode file whose text differs; then,
+   unless `gtk.css` is foreign (`conflict`), write it unless it already holds our hash (replacing
+   our older file or 0.2.0's recorded `gtk.css` link). Disabled: remove every owned entry, then
+   the per-mode files.
+2. Record before act: when the plan has ops, the state file is first written with `intentRecord`
+   (previous record ∪ every write's hash). If that write fails, no op runs and the status is
+   `error`. A crash or failed op at any later point therefore leaves only entries the next sync
+   owns.
+3. Each op on an entry re-checks it right before acting (`opStillValid`: a fresh write needs it
+   absent; remove/replace need the planned `expect` mark); a changed entry is skipped and logged.
+   Files are written with `GLib.file_set_contents` (temp file in the same dir, then rename; a
+   symlink at the path is replaced, not followed: verified with a gjs probe on this host).
+4. The state file is rewritten to `settledRecord` (from per-op outcomes; also when an op throws)
    and deleted when that is empty. `stateFileChange` compares with the raw file contents, so an
    unparseable or non-canonical file is rewritten after the sync; otherwise the file is written
-   only when it changes. With the override disabled, an empty record and no state file,
-   `syncLibadwaita` reads the state file and does nothing else.
+   only when it changes. With the override disabled, an empty record and no per-mode files,
+   `syncLibadwaita` reads the state file and the per-mode paths, checks both themes for
+   `gtk-4.0/gtk.css`, and does nothing else.
 
-Known limitation: two gnome-shell processes sharing one `HOME` (for example a nested
-`--devkit` shell beside the session shell) can race the record: each reads, plans and writes it
-without a lock, so one's record can overwrite the other's (from the code; not reproduced).
+Known limitations:
 
-Status:
+- Theme dirs are resolved at a sync (shell start, or a change of `gtk-theme-light`,
+  `gtk-theme-dark`, `libadwaita-enabled`). A theme dir removed afterwards makes every switch into
+  that mode log `Theme parser error: <mode>.css:…: Failed to import: …` in libadwaita apps and
+  fall back to stock for that mode (headless, a running and a freshly started app); a theme
+  installed afterwards is used from the next sync (from the code).
+- The re-check before an op and the rename are separate syscalls: an entry changed in between
+  (first write or removal of `gtk.css`) is replaced or removed (from the code).
+- Flatpak apps do not read the host's `~/.config/gtk-4.0/gtk.css` or these files (from the
+  sandbox's file access; not run on this host).
+- Disabling or uninstalling the extension leaves the files in place (it writes nothing on
+  `disable()`); turning `libadwaita-enabled` off removes them.
+- Two gnome-shell processes sharing one `HOME` (for example a nested `--devkit` shell beside the
+  session shell) can race the record: each reads, plans and writes it without a lock, so one's
+  record can overwrite the other's (from the code; not reproduced).
 
-- `disabled` — `libadwaita-enabled` false: recorded links are removed.
-- `unsupported` — enabled, theme empty or without `gtk-4.0/gtk.css`: recorded links are removed.
-- `conflict` — a foreign entry (file, directory, or unrecorded symlink, including one identical
-  to what would be written) occupies an entry the theme provides: nothing new is linked, recorded
-  links are removed, the occupant is untouched, the shell logs a warning.
-- `linked` — links match the theme.
+Status (`OverrideStatus`):
+
+- `disabled` — `libadwaita-enabled` false: owned entries and the per-mode files are removed.
+- `active` — `gtk.css` is ours (or about to be written) and the per-mode files follow the themes.
+- `conflict` — a foreign `gtk.css` (regular file with other bytes, for example ours after a user
+  edit; directory; or symlink): it is untouched, other owned entries are removed, the per-mode
+  files stay current, the shell logs a warning.
 - `error` — `error` holds the message. From `syncLibadwaita`: the intent record could not be
   written (nothing done), an op threw, or the final record could not be written. From
   `inspectLibadwaita`: the plan has ops and `unwritableReason` (`src/adapters/fs.ts`) finds the
-  state path a directory or its nearest existing ancestor not a writable directory.
+  record path a directory or its nearest existing ancestor not a writable directory.
 
-Prefs reads the status via `libadwaitaStatus(settings)` (`inspectLibadwaita` for the active mode;
-no side effects) and shows `conflict` with the occupied entries and `error` with its message.
+Every plan also carries `themed` per mode: the mode's theme has `gtk-4.0/gtk.css` (`themeGtk4Css`,
+whether enabled or not). A mode without it gets an empty per-mode file; the prefs row shows "No GTK
+4 styles" from `themed` and the shell logs `stock Adwaita` for it.
 
-Live reload, verified on this host (GTK 4.24.2, libadwaita 1.10.0) in the headless session with a
-gjs `Adw.Application` reporting `Gtk.Label.get_color()`:
+Prefs reads the status via `libadwaitaStatus(settings)` (`inspectLibadwaita` for both modes; no
+side effects) and shows `conflict` with the occupied entry and `error` with its message.
 
-- A running libadwaita app does **not** reload `~/.config/gtk-4.0/gtk.css`. Its color stayed at
-  the value loaded at startup through: relinking `gtk.css` to another theme, rewriting the linked
-  file's contents in place, replacing the link by hand, setting `gtk-theme`, and
-  `color-scheme` flips (which the app did see: `AdwStyleManager.dark` toggled).
-- An app started after the change loads the current `gtk.css`. Running apps need a restart.
-- `~/.config/gtk-4.0/gtk-dark.css` is not loaded: in dark mode, with only `gtk-dark.css`
-  present, the label color equalled the no-user-CSS baseline; with both present, `gtk.css` won.
-  The dark variant comes from picking a dark theme as `gtk-theme-dark`.
+How GTK loads it, verified on this host (GTK 4.24.2, libadwaita 1.10.0) in the headless session
+with a gjs `Adw.Application` reporting widget colors and sampled pixels of its rendered window
+(see "Runtime verification"):
+
+- The top-level `~/.config/gtk-4.0/gtk.css` is read once at app start: rewriting it, relinking it,
+  or setting `gtk-theme` did not change a running app. An app opened before the override was
+  turned on needs a restart once.
+- Files it `@import`s are re-read on every `color-scheme` change: a running app showed the new
+  theme of a mode at its next switch to that style, and nothing before it.
+- `@import` inside `@media (prefers-color-scheme: …)` parses (0 parser errors);
+  `@import url(…) <media>;` is not supported. `url()`s inside an imported theme file resolve
+  against that file, so no `assets`/`windows-assets` links are needed.
+- `~/.config/gtk-4.0/gtk-dark.css` is not loaded; the dark variant comes from `gtk-theme-dark`.
 - `Gtk.Settings.gtk_theme_name` reads `Adwaita-empty` in the libadwaita app, so the `gtk` target
   (`gtk-theme`) does not style libadwaita apps.
 
@@ -346,7 +378,8 @@ Run both after any change in `src/ui/` or `src/prefs.ts`.
   follows `muralInstalled`, passes a `Gdk.AppLaunchContext` and shows a failed launch as a toast;
   the wallpaper group's description and Per-Monitor Wallpaper hint for each `extensionProblem`;
   rows for values not in the catalog (`(not installed)`, `Don’t change` clears it, external key
-  changes rebuild the items); the User Themes banner states; the Dark Style Follows Night Light row
+  changes rebuild the items); the libadwaita group's switch subtitle and visible rows for
+  `disabled`, `active`, `conflict`, `error`, and the mode row's support label following `themed`; the User Themes banner states; the Dark Style Follows Night Light row
   (first group; the subtitle for Night Light off, automatic and manual and its live updates; the switch
   writing only its key; the Night Light Settings button's visibility, launch context and failure
   toast; nothing written to Night Light's schema).
@@ -391,13 +424,14 @@ tiles are the display's monitors by connector. Point it at a sandbox config with
 `dist/schemas` (resolved relative to the host file) over `Gio.memory_settings_backend_new()`,
 seeded with sample values; nothing is written to dconf. Catalog and status are fakes
 (`src/dev/fakeCatalog.ts`, `src/dev/fakeStatus.ts`) typed with the `src/lib/` and
-`src/adapters/` types; the fake libadwaita status follows `libadwaita-enabled`, the active mode's
-Legacy apps theme, the fake user-owned `gtk.css` and the fake unwritable link record, in that
-order (`disabled`, `unsupported`, `conflict`, `error`, `linked`). The extension need not be
+`src/adapters/` types; the fake libadwaita status follows `libadwaita-enabled`, the fake
+user-owned `gtk.css` and the fake unwritable record, in that order (`disabled`, `conflict`,
+`error`, `active`); its `themed` is the fake catalog's `libadwaita` flag of each mode's Legacy apps
+theme. The extension need not be
 installed. A window opens on the user's display.
 
 In the window: the header-bar menu button flips fake status
-(dark style, User Themes installed / enabled / failed to load, user-owned `~/.config/gtk-4.0/gtk.css`, link
+(dark style, User Themes installed / enabled / failed to load, user-owned `~/.config/gtk-4.0/gtk.css`, override
 record not writable, Per-Monitor Wallpaper installed / enabled / failed to load, Mural installed,
 Mural launch fails). Start-up flags:
 
@@ -411,14 +445,14 @@ npm run prefs:host -- --style=dark --user-themes=on|off|missing|failed --pmw=on|
 `userThemes` (`userThemesStatus()` plus `state`: `extensionRunState` of the `state` that
 `org.gnome.Shell.Extensions.GetExtensionInfo(uuid)` on `org.gnome.Shell` returns; `unknown` when
 it fails), `perMonitorWallpaper` (`perMonitorWallpaperStatus()` plus `state`, the same way),
-`libadwaita` (`status`, `conflicts`, `error` of `libadwaitaStatus(settings)`),
+`libadwaita` (`status`, `conflicts`, `error`, `themed` of `libadwaitaStatus(settings)`, for both modes),
 `muralInstalled` (`muralApp() !== null`), `controlCenterInstalled` (`controlCenterApp() !== null`). It re-queries at once on `org.gnome.desktop.interface
 color-scheme` and `org.gnome.shell enabled-extensions` / `disabled-extensions` changes and on the
 shell's `ExtensionStateChanged` D-Bus signal for User Themes or Per-Monitor Wallpaper (one
 subscription, filtered by UUID), and 300 ms
-after the last change of this extension's keys or of `color-scheme`, so the shell's link sync has
-run, or after the last event of a `Gio.FileMonitor` (`WATCH_MOVES`) on `$XDG_CONFIG_HOME/gtk-4.0`
-and on `$XDG_STATE_HOME/user-theme-sync` (the link record's dir); each re-query calls the
+after the last change of this extension's keys, so the shell's override sync has run, or after
+the last event of a `Gio.FileMonitor` (`WATCH_MOVES`) on `$XDG_CONFIG_HOME/gtk-4.0` and on
+`$XDG_STATE_HOME/user-theme-sync` (the override's state dir); each re-query calls the
 subscribers. `GetExtensionInfo` is an async, read-only call (1 s timeout, `NO_AUTO_START`), one
 per extension, started by each re-query; starting them cancels the pending ones. Until a call
 replies the snapshot keeps that extension's last `state` (`unknown` before the first reply); a
@@ -575,36 +609,61 @@ below.
 
 ### Backend
 
-- Targets and links, with fake themes (75 checks, 0 failed): target keys and links on enable, on
-  `prefer-dark`/`prefer-light`/`default`, on active-mode and inactive-mode edits, with an empty
-  value, with a target disabled, with a hand-set `gtk-theme`, for a theme without `gtk-4.0`, for a
-  regular-file and a foreign-symlink `gtk.css` conflict and its clearing, for
-  `libadwaita-enabled` off/on beside a foreign `gtk-dark.css`, and across extension
-  disable/enable. User Themes logged `loading user theme: <fake theme>/gnome-shell/gnome-shell.css`
-  on each shell-target write.
-- Link ownership, link set, `Default` shell (51 checks, 0 failed): user-made links (`gtk.css`
-  absolute, `assets` relative, `gtk-dark.css` into another theme) with all settings at defaults
-  were untouched (names, inodes, mtimes) across enable, three `color-scheme` flips and extension
-  disable/enable, and no state file was created; with the override then enabled, for a different
-  theme and for the theme the user's links point at, the status was `conflict` and the links
-  stayed; a WhiteSur-like fake theme linked every entry but `gtk-dark.css` and recorded them, a
-  header-bar app logged 0 `gtk_css_section_get_bytes` criticals (6 with only `gtk.css` +
-  `assets`); a theme switch replaced `gtk.css`, removed the rest, left no temp file and updated
-  the record; a user's replacement of a recorded link was left alone and dropped from the record;
-  `shell-theme-dark ''` wrote `name ''` in dark; `hicolor` was absent from the icon list. The same
-  pre-existing-links probe against `/usr/share/themes/WhiteSur-Light-blue` logged `not ours, left
-  untouched: assets, gtk.css` and left the links.
+- Targets, with fake themes: target keys on enable, on `prefer-dark`/`prefer-light`/`default`, on
+  active-mode and inactive-mode edits, with an empty value, with a target disabled, with a hand-set
+  `gtk-theme`, and across extension disable/enable; `shell-theme-dark ''` wrote `name ''` in dark;
+  `hicolor` was absent from the icon list. User Themes logged
+  `loading user theme: <fake theme>/gnome-shell/gnome-shell.css` on each shell-target write.
+- libadwaita override, with `/usr/share/themes` WhiteSur-Light-blue/-Dark-blue and
+  Colloid-Light/-Dark, session dirs under a path with a space and non-ASCII characters (63 checks,
+  0 failed; probe: a gjs `Adw.Application` reporting label colors
+  and sampled header, content and button pixels of its rendered window, compared with a probe
+  started fresh in the same mode): with the override off nothing was written; enabling it wrote
+  `gtk.css` (regular file, expected text), `light.css`, `dark.css` and the record with the file's
+  SHA-256; an app started in light matched fresh light, and after flips to dark, light, dark it
+  matched fresh dark, light, dark each time (WhiteSur differs from stock in both modes); the flips
+  left the four files' inodes, mtimes and hashes unchanged and logged nothing. In a running app in
+  dark, changing `gtk-theme-dark` and `gtk-theme-light` to Colloid rewrote only the per-mode
+  files; the app stayed WhiteSur dark until its next switch, then matched fresh Colloid light, and
+  after the switch back fresh Colloid dark. A dark theme without `gtk-4.0` (`Adwaita`) made
+  `dark.css` empty and dark equal stock dark. Nautilus followed the same flips and a theme change
+  (screenshots). Turning the override off removed `gtk.css` and both per-mode files. Migration:
+  0.2.0's link set for WhiteSur-Light-blue plus its record, with `thumbnail.png` replaced by a
+  user's link and an unrecorded `settings.ini` file and `extra.png` link: enabling the extension
+  removed `assets` and `windows-assets`, replaced the `gtk.css` link by our file, left the three
+  user entries unchanged, wrote the record with the hash only, left no temp file; with the override
+  off, the same links were all removed and no record was left. Foreign `gtk.css` (regular file;
+  symlink to a theme's `gtk.css`; our file after a user edit): untouched, no record written,
+  `not ours, left untouched: gtk.css` logged, the per-mode files written and following key
+  changes; once moved away, the next key change wrote ours; turning the override off left the
+  edited copy and removed the per-mode files. Lock/unlock with a flip while locked, and
+  extension disable/enable, left the four files unchanged and logged nothing. 0 `Gtk-CRITICAL` and
+  0 CSS parser errors in the probes' stderr. The operator's `~/.config/gtk-4.0`,
+  `~/.local/state/user-theme-sync`, dconf file and `color-scheme` were identical before and after.
 - Schema-absent path (plain `gjs`, `GSETTINGS_BACKEND=memory`, `GSETTINGS_SCHEMA_DIR` without the
   user-theme schema): `userThemesStatus()` = `{installed:false}` and the shell write returns
   `no-schema`; with the schema compiled only in
   `$XDG_DATA_HOME/gnome-shell/extensions/<uuid>/schemas` it is found and written.
-- Record before act, corrupt record, lock deferral (39 checks, 0 failed): with a regular file at
-  `~/.local/state/user-theme-sync`, enabling the override created no `gtk-4.0` dir, left the file
-  as it was, logged `cannot write the link record, nothing changed`, and `inspectLibadwaita`
-  returned status `error`; with the state dir read-only, a theme switch left the link and the
-  record unchanged; once writable, the links and record were written. A corrupt state file was
-  removed (empty computed record) or rewritten with the computed record, and a file with junk
-  entries was rewritten canonical without any link op. A `color-scheme` flip while locked applied
+- Record before act, corrupt record (same run): with a regular file at
+  `~/.local/state/user-theme-sync`, enabling the override wrote no `gtk.css`, left the file as it
+  was, logged `cannot write the record, nothing changed`, and `inspectLibadwaita` (plain `gjs` in
+  the session) returned status `error`; with the state dir read-only, a theme change left
+  `gtk.css`, the record and both per-mode files unchanged and logged `Permission denied`; once
+  writable, the per-mode file was written. A record with junk entries was rewritten canonical with
+  `gtk.css` untouched; with an unparseable record the next key change adopted our `gtk.css`
+  (unchanged), rewrote the record with its hash and updated `dark.css`. `inspectLibadwaita` also
+  returned `active` with no ops, `disabled` and `conflict` in the matching states, with `themed`
+  true for both modes.
+- Review scenarios (27 checks, 0 failed; fake themes `Fäke Light` (label red) and `Fake Dark #1`
+  (label blue) with a relative `url()` asset under a spaced, non-ASCII `XDG_DATA_HOME`): 0.2.0
+  links with a `gtk.css` record entry in flight migrated at shell start, a user `gtk-dark.css`
+  untouched; a running app flipped light, dark, light with the matching label colors and empty
+  stderr. A rule appended to our `gtk.css` (conflict), an unparseable record, and a cleared state
+  dir followed by a key change: freshly started apps in light and dark kept the themes' colors
+  with no `Failed to import` in stderr; in the last two cases our `gtk.css` was adopted and the
+  record rewritten. With the dark theme dir moved away and no sync, a running app's switch to dark
+  and a fresh dark app logged `Failed to import` for `dark.css` and used stock dark colors.
+- Lock deferral of the shell target: a `color-scheme` flip while locked applied
   `icon-theme` at once and left `name` unchanged; after unlock `name` was written and User Themes
   logged `loading user theme` for it; across three lock cycles and an extension disable while
   locked the shell log had 0 `JS ERROR`.
@@ -647,7 +706,7 @@ below.
   `pageCheck.ts` only.
 - Theme rows: the rows listed the scanned fake and system themes; picking `Fake Light` /
   `Fake Icons D` for the active mode set the key and the running extension wrote `gtk-theme` /
-  `icon-theme` and the links. With `''` keys the Legacy apps, Icons and Cursor rows showed
+  `icon-theme`. With `''` keys the Legacy apps, Icons and Cursor rows showed
   `Don’t change` and the Shell row `Default`; the Icons list started with `Don’t change`, the
   Shell list with `Default` and had no `Don’t change`; picking `Don’t change` on Icons set
   `icon-theme-light` from `FakeIconsL` to `''`. With `icon-theme-light` `GoneIcons` the Icons row
@@ -663,12 +722,12 @@ below.
   running", hidden again after reverting; a User Themes copy in
   `$XDG_DATA_HOME/gnome-shell/extensions` whose `enable()` throws (state `ERROR`) → "User Themes
   failed to load", no button.
-- libadwaita group: the switch toggled `libadwaita-enabled`; the rows showed `linked`, `disabled`,
-  `unsupported`, `conflict` (user `gtk.css` file) and `error` (regular file at
-  `~/.local/state/user-theme-sync`) with the message. With the override `linked` and prefs open,
-  replacing `~/.config/gtk-4.0/gtk.css` by a rename over it showed the conflict row 300 ms later
-  without reopening; after relinking, deleting `libadwaita-links.json` likewise showed `conflict`
-  (the identical link is now unrecorded). A `color-scheme` flip moved the "Now" badge.
+- libadwaita group (screenshots): with the override active the group showed the new switch
+  subtitle, the mode's theme row and no warning row; with prefs open, appending to our
+  `~/.config/gtk-4.0/gtk.css` showed the conflict row within 2 s without reopening, restoring its
+  contents hid it; moving the state dir away (the record with it) showed the conflict row again,
+  restoring it hid it. With WhiteSur-Light-blue as the light theme, the prefs window itself (a
+  libadwaita app) was drawn with WhiteSur's title buttons.
 - Teardown (log lines added to the installed copy): `close-request` disconnected 12 page handlers
   and 6 `LiveStatus` handlers, both monitors reported `is_cancelled()` true, the D-Bus signal was
   unsubscribed, later key and extension-list changes ran no re-query, and prefs reopened showing

@@ -54,7 +54,7 @@ test('effectOfKeyChange', () => {
   assert.deepEqual(effectOfKeyChange('icon-theme-light', 'dark'), { targets: [], libadwaita: false });
   assert.deepEqual(effectOfKeyChange('cursor-theme-enabled', 'light'), { targets: ['cursor'], libadwaita: false });
   assert.deepEqual(effectOfKeyChange('gtk-theme-light', 'light'), { targets: ['gtk'], libadwaita: true });
-  assert.deepEqual(effectOfKeyChange('gtk-theme-dark', 'light'), { targets: [], libadwaita: false });
+  assert.deepEqual(effectOfKeyChange('gtk-theme-dark', 'light'), { targets: [], libadwaita: true });
   assert.deepEqual(effectOfKeyChange('gtk-theme-enabled', 'light'), { targets: ['gtk'], libadwaita: false });
   assert.deepEqual(effectOfKeyChange('libadwaita-enabled', 'dark'), { targets: [], libadwaita: true });
   assert.deepEqual(effectOfKeyChange('unknown', 'dark'), { targets: [], libadwaita: false });
