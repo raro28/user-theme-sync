@@ -18,9 +18,12 @@ Optional libadwaita override (off by default): writes `~/.config/gtk-4.0/gtk.css
 imports its mode's GTK theme's `gtk-4.0/gtk.css` (empty for a theme without one: stock Adwaita).
 libadwaita apps opened after it is turned on follow each light/dark switch while running; a theme
 change reaches them at their next switch to that style. The extension changes or removes only a
-`gtk.css` whose SHA-256 it recorded in `~/.local/state/user-theme-sync/libadwaita-links.json`; any
-other `gtk.css` there is left untouched and the override waits until it is moved away. Symlinks
-left by 0.2.0's override are removed when they still match its record.
+`gtk.css` whose SHA-256 it recorded in `~/.local/state/user-theme-sync/libadwaita-links.json`, or
+one whose bytes equal what it writes; any other `gtk.css` there (also its own after you edit it) is
+left untouched, and the per-mode files it may import are still kept current. Symlinks left by
+0.2.0's override are removed when they still match its record. Flatpak apps do not read these
+files. Disabling or uninstalling the extension leaves the files; turning the override off removes
+them.
 
 The preferences embed Mural's per-monitor wallpaper editor for each mode. The wallpapers are
 applied by the Per-Monitor Wallpaper extension; the preferences say so when it is not installed or
