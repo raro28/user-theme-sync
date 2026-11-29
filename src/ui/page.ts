@@ -6,6 +6,7 @@ import { userThemesBannerKind, type UserThemesBannerKind } from '../lib/extensio
 import { LIBADWAITA_ENABLED_KEY, settingsKey } from '../lib/targets.js';
 import { libadwaitaGroup } from './libadwaita.js';
 import { ModeView } from './modeView.js';
+import { nightLightGroup } from './nightLight.js';
 import { modeSwitcherGroup, perModeGroups } from './perMode.js';
 import { installStyle } from './style.js';
 import type { PrefsStatus } from './types.js';
@@ -14,19 +15,23 @@ import { wallpaperGroup } from './wallpaper.js';
 /**
  * The preferences page. Shared by prefs.ts (gnome-extensions-app process) and
  * src/dev/prefsHost.ts (standalone gjs host), so it must not import resource:// modules.
- * `libadwaitaEnabled`: `settings.create_action('libadwaita-enabled')`. Handlers on `settings` and
- * `libadwaitaEnabled` go into `signals`; the caller disconnects them when the window closes.
+ * `libadwaitaEnabled`: `settings.create_action('libadwaita-enabled')`. `nightLight`: gsd-color's settings
+ * (null when not installed). Handlers on `settings`, `libadwaitaEnabled` and `nightLight` go into
+ * `signals`; the caller disconnects them when the window closes.
  */
 export function buildPage(
   settings: Gio.Settings,
   catalog: Catalog,
   status: PrefsStatus,
   libadwaitaEnabled: Gio.Action,
+  nightLight: Gio.Settings | null,
   signals: SignalConnections,
 ): Adw.PreferencesPage {
   installStyle();
   const page = new Adw.PreferencesPage({ title: 'Themes', icon_name: 'applications-graphics-symbolic' });
   page.banner = userThemesBanner(settings, status, signals);
+
+  page.add(nightLightGroup(settings, nightLight, signals));
 
   // One mode is edited at a time, picked with the toggle group; it starts on the system mode.
   const view = new ModeView();
@@ -48,11 +53,12 @@ export function addPage(
   settings: Gio.Settings,
   catalog: Catalog,
   status: PrefsStatus,
+  nightLight: Gio.Settings | null,
   release: () => void,
 ): void {
   const signals = new SignalConnections();
   try {
-    window.add(buildPage(settings, catalog, status, settings.create_action(LIBADWAITA_ENABLED_KEY), signals));
+    window.add(buildPage(settings, catalog, status, settings.create_action(LIBADWAITA_ENABLED_KEY), nightLight, signals));
   } catch (e) {
     signals.disconnectAll();
     release();

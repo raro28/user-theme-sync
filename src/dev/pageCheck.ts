@@ -15,6 +15,7 @@ import { WallpaperEditor } from 'mural';
 import { SignalConnections } from '../adapters/signals.js';
 import { notInstalledName } from '../lib/choices.js';
 import type { UserThemesStatus } from '../lib/extensions.js';
+import { NIGHT_LIGHT_SCHEMA, SCHEDULE_AUTOMATIC_KEY, SCHEDULE_FROM_KEY, SCHEDULE_TO_KEY } from '../lib/nightLight.js';
 import { LIBADWAITA_ENABLED_KEY } from '../lib/targets.js';
 import { buildPage } from '../ui/page.js';
 import { fakeCatalog } from './fakeCatalog.js';
@@ -31,6 +32,15 @@ settings.set_string('shell-theme-dark', 'MissingShell');
 settings.set_string('gtk-theme-dark', 'Orchis-Dark');
 const writes: string[] = [];
 settings.connect('changed', (_s, key) => writes.push(`${key}=${String(settings.get_value(key).unpack())}`));
+// Night Light's settings: the host's schema over a memory backend.
+const nlSchema = Gio.SettingsSchemaSource.get_default()?.lookup(NIGHT_LIGHT_SCHEMA, true);
+if (!nlSchema) throw new Error(`schema ${NIGHT_LIGHT_SCHEMA} not installed`);
+const nightLight = new Gio.Settings({ settings_schema: nlSchema, backend: Gio.memory_settings_backend_new() });
+nightLight.set_boolean(SCHEDULE_AUTOMATIC_KEY, true);
+nightLight.set_double(SCHEDULE_FROM_KEY, 21.5);
+nightLight.set_double(SCHEDULE_TO_KEY, 5.75);
+const nlWrites: string[] = [];
+nightLight.connect('changed', (_s, key) => nlWrites.push(key));
 
 let failed = 0;
 function check(name: string, got: unknown, want: unknown): void {
@@ -50,10 +60,10 @@ const signals = new SignalConnections();
 const wallpaperDir = Gio.File.new_for_path(GLib.build_filenamev([GLib.get_user_config_dir(), 'per-monitor-wallpaper']));
 const dirState = () => (wallpaperDir.query_exists(null) ? [...wallpaperDir.enumerate_children('standard::name', Gio.FileQueryInfoFlags.NONE, null)].map((i) => i.get_name()) : 'absent');
 check('wallpaper config dir before building', dirState(), 'absent');
-const page = buildPage(settings, fakeCatalog, status, settings.create_action(LIBADWAITA_ENABLED_KEY), signals);
+const page = buildPage(settings, fakeCatalog, status, settings.create_action(LIBADWAITA_ENABLED_KEY), nightLight, signals);
 // Toasts go to the nearest Adw.ToastOverlay, as in Adw.PreferencesWindow.
 const win = new Adw.Window({ content: new Adw.ToastOverlay({ child: page }) });
-check('writes while building', writes, []);
+check('writes while building', [writes, nlWrites], [[], []]);
 check('wallpaper config dir after building: created, empty', dirState(), []);
 
 function walk(w: Gtk.Widget, out: Gtk.Widget[] = []): Gtk.Widget[] {
@@ -152,6 +162,28 @@ status.update({ userThemes: ut({ installed: false, enabled: false, state: 'unkno
 check('banner: not installed', shown(), ['Shell themes need the User Themes extension, which is not installed', null]);
 settings.set_boolean('shell-theme-enabled', false);
 check('banner: shell target off', shown(), 'hidden');
+
+const followRow = walk(win).find((w) => w instanceof Adw.SwitchRow && w.title === 'Follow Night Light Schedule') as Adw.SwitchRow;
+const groups = walk(win).filter((w) => w instanceof Adw.PreferencesGroup);
+check('night light: first group holds the row', walk(groups[0]).includes(followRow), true);
+check('night light: off, automatic subtitle', [followRow.active, followRow.subtitle], [false, 'Dark style from sunset to sunrise']);
+nightLight.set_boolean(SCHEDULE_AUTOMATIC_KEY, false);
+check('night light: manual subtitle', followRow.subtitle, 'Dark style from 21:30 to 05:45');
+nightLight.set_double(SCHEDULE_FROM_KEY, 6);
+nightLight.set_double(SCHEDULE_TO_KEY, 18.5);
+check('night light: manual hours edited', followRow.subtitle, 'Dark style from 06:00 to 18:30');
+nightLight.set_double(SCHEDULE_TO_KEY, 6);
+check('night light: from equals to', followRow.subtitle, 'Dark style all day');
+nightLight.set_boolean(SCHEDULE_AUTOMATIC_KEY, true);
+check('night light: automatic again', followRow.subtitle, 'Dark style from sunset to sunrise');
+nlWrites.length = 0;
+writes.length = 0;
+followRow.active = true;
+check('night light: switch writes the key', [writes.splice(0), settings.get_boolean('follow-night-light-schedule')], [['follow-night-light-schedule=true'], true]);
+settings.set_boolean('follow-night-light-schedule', false);
+check('night light: external key change moves the switch', followRow.active, false);
+writes.length = 0;
+check('night light: the page wrote nothing to the Night Light schema', nlWrites, []);
 
 signals.disconnectAll();
 print(failed ? `${failed} failed` : 'all passed');

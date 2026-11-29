@@ -1,6 +1,6 @@
 // Lifecycle check of the prefs window under gjs: N times, fill an Adw.PreferencesWindow with
 // addPage as src/prefs.ts does (fake catalog and status), present it (realized, on the private broadway
-// display), flip the Light/Dark toggle, close it (close-request teardown); then force GC and check
+// display), flip the follow-night-light switch and the Light/Dark toggle, close it (close-request teardown); then force GC and check
 // through WeakRefs that no window, page, group or WallpaperEditor is still alive.
 // Run via `npm run check:gjs` (scripts/gjs-check.sh). usage: lifecycle-check.js <schema dir> [n]
 import Adw from 'gi://Adw';
@@ -9,6 +9,7 @@ import GLib from 'gi://GLib';
 import Gtk from 'gi://Gtk?version=4.0';
 import System from 'system';
 import { WallpaperEditor } from 'mural';
+import { NIGHT_LIGHT_SCHEMA, SCHEDULE_AUTOMATIC_KEY } from '../lib/nightLight.js';
 import { addPage } from '../ui/page.js';
 import { fakeCatalog } from './fakeCatalog.js';
 import { FakeStatus } from './fakeStatus.js';
@@ -46,12 +47,16 @@ const alive = () => Object.fromEntries(KINDS.map((k) => [k, tracked.get(k)!.filt
 
 /** src/prefs.ts fillPreferencesWindow with the fake status; Per-Monitor Wallpaper missing on odd cycles. */
 function fill(window: Adw.PreferencesWindow, settings: Gio.Settings, i: number): void {
+  const nlSchema = Gio.SettingsSchemaSource.get_default()?.lookup(NIGHT_LIGHT_SCHEMA, true);
+  if (!nlSchema) throw new Error(`schema ${NIGHT_LIGHT_SCHEMA} not installed`);
+  const nightLight = new Gio.Settings({ settings_schema: nlSchema, backend: Gio.memory_settings_backend_new() });
+  nightLight.set_boolean(SCHEDULE_AUTOMATIC_KEY, i % 2 === 0);
   const ext = { installed: i % 2 === 0, enabled: i % 2 === 0, state: i % 2 === 0 ? 'active' : 'unknown' } as const;
   const status = new FakeStatus({
     mode: 'dark', userThemes: { installed: true, enabled: true, state: 'active' }, perMonitorWallpaper: ext,
     userGtkCss: false, recordUnwritable: false, muralInstalled: true, muralLaunchFails: false,
   }, settings, fakeCatalog);
-  addPage(window, settings, fakeCatalog, status, () => status.destroy());
+  addPage(window, settings, fakeCatalog, status, nightLight, () => status.destroy());
 }
 
 /** One open-use-close cycle; returns nothing so no reference outlives it. */
@@ -71,6 +76,9 @@ async function cycle(i: number): Promise<void> {
   const editor = widgets.find((w) => w instanceof WallpaperEditor) as WallpaperEditor;
   const toggles = widgets.find((w) => w instanceof Adw.ToggleGroup && w.get_ancestor(WallpaperEditor.$gtype) === null) as Adw.ToggleGroup;
   check(`cycle ${i}: editor realized`, editor.get_realized(), true);
+  const follow = widgets.find((w) => w instanceof Adw.SwitchRow && w.title === 'Follow Night Light Schedule') as Adw.SwitchRow;
+  follow.active = true;
+  check(`cycle ${i}: follow switch writes the key`, settings.get_boolean('follow-night-light-schedule'), true);
   for (const mode of ['light', 'dark']) {
     toggles.active_name = mode;
     check(`cycle ${i}: editor follows ${mode}`, editor.mode, mode);

@@ -2,6 +2,7 @@ import type Adw from 'gi://Adw';
 import { ExtensionPreferences } from 'resource:///org/gnome/Shell/Extensions/js/extensions/prefs.js';
 import { loadCatalog } from './adapters/catalog.js';
 import { launchMural } from './adapters/mural.js';
+import { nightLightSettings } from './adapters/nightLight.js';
 import { enableUserThemes } from './adapters/settings.js';
 import { LiveStatus } from './adapters/status.js';
 import { addPage } from './ui/page.js';
@@ -15,7 +16,7 @@ export default class UserThemeSyncPreferences extends ExtensionPreferences {
     const settings = this.getSettings();
     const catalog = loadCatalog();
     const live = new LiveStatus(settings);
-    addPage(window, settings, catalog, prefsStatus(live), releaser(live));
+    addPage(window, settings, catalog, prefsStatus(live), nightLightSettings(), releaser(live));
     return Promise.resolve();
   }
 }
