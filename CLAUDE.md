@@ -87,8 +87,10 @@ The GUI connects to the backend and holds no logic.
   `intentRecord`, `opStillValid`, `settledRecord`, `stateFileChange`), `paths.ts` (search
   paths, path normalization), `choices.ts` (`themeChoices`, the items of a per-mode theme row),
   `extensions.ts` (`extensionRunState`, `ExtensionStatus` (= `UserThemesStatus`),
-  `extensionProblem`, `userThemesBannerKind`, `enableExtensionLists`), `nightLight.ts` (the key and
-  schema names, `schemeForNightLight`; see "Night Light follow").
+  `extensionProblem`, `userThemesBannerKind`, `enableExtensionLists`), `nightLight.ts` (the keys and
+  schema names `FOLLOW_NIGHT_LIGHT_KEY`, `NIGHT_LIGHT_SCHEMA`, `NIGHT_LIGHT_ENABLED_KEY`,
+  `SCHEDULE_AUTOMATIC_KEY`, `SCHEDULE_FROM_KEY`, `SCHEDULE_TO_KEY`; `schemeForNightLight`;
+  `NightLightKeys`, `formatHour`, `nightLightSummary`; see "Night Light follow").
 - `src/adapters/` — thin Gio/GLib wrappers around `src/lib/`, shared by the shell and prefs
   processes: Gio/GioUnix/GLib/GObject imports only. `fs.ts`, `env.ts` (GLib dirs), `catalog.ts`
   (`loadCatalog`), `settings.ts` (`readSnapshot`, `currentMode`, `applyWrites`, `lookupSchema`,
@@ -127,7 +129,8 @@ The GUI connects to the backend and holds no logic.
   insensitive with the subtitle "Night Light settings are not installed"); its handler goes into
   `signals`. The subtitle is `nightLightSummary(readNightLightKeys(nightLight))`: "Night Light is off"
   while `night-light-enabled` is false, else "Sunset to sunrise" for the automatic schedule, else
-  "HH:MM – HH:MM" from `night-light-schedule-from`/`-to` (24 h). A flat suffix button (icon
+  "HH:MM – HH:MM" from `night-light-schedule-from`/`-to` (24 h; the dark style starts up to 1 h before
+  the "from" time, see "Night Light follow"). A flat suffix button (icon
   `adw-external-link-symbolic`, tooltip "Night Light Settings") calls
   `PrefsStatus.openNightLightSettings(context)` with its display's `Gdk.AppLaunchContext`; a thrown error
   shows as a toast (`launchOrToast`, `src/ui/toast.ts`, shared with the Open Mural row); it shows while
@@ -288,9 +291,21 @@ when the current mode already is the wanted one, so `prefer-light` is not rewrit
 private session bus without a shell, with the system bus address pointed at a missing socket so geoclue
 and colord are not reached; scratch scripts):
 
-- It follows `night-light-enabled` and the schedule: with a manual window around now it was false with
-  `night-light-enabled` false, true with it true, false again with it false, and false with it true and
-  the window moved after now.
+- It follows `night-light-enabled` and the schedule, with a smear: with a manual window around now it
+  was false with `night-light-enabled` false, true with it true and false again with it false.
+  gsd-color sets it true from `schedule_from - smear` until `schedule_to`
+  (`gsd_night_light_frac_day_is_between (frac_day, schedule_from - smear, schedule_to)`,
+  `plugins/color/gsd-night-light.c` 51.1; `smear` is 1 h, lowered to the shorter of the window and
+  its complement). Measured with `night-light-enabled` true, manual window `from` = now + N s,
+  `to` = now + 5 h: N = 5400 and 3900 false, N = 3300, 3000, 1800 and 600 true. The dark style
+  therefore starts up to 1 h before the "from" time the row shows and ends at "to".
+- With `night-light-schedule-automatic` true and no cached location (`night-light-last-coordinates`
+  `(91.0, 181.0)`), `Sunrise`/`Sunset` were `-1` and `NightLightActive` followed the manual
+  `night-light-schedule-from`/`-to` (true with a window around now, false with one 2 h ahead), as
+  gsd-color's source does (`schedule_to <= 0 || schedule_from <= 0` → the manual keys). GNOME Settings'
+  Night Light page treats automatic as manual while `org.gnome.system.location enabled` is false
+  (`cc-night-light-page.c` 51: "only allow automatic if location is enabled"). The row's subtitle reads
+  the keys only, so it still says "Sunset to sunrise" in these cases.
 - `DisabledUntilTomorrow` set true (D-Bus, writable) left `NightLightActive` true (`Temperature` went
   to the neutral value). The style does not follow "Disable until tomorrow".
 - In the 6 s after `night-light-enabled` was set true it emitted 23 `PropertiesChanged` signals: one
@@ -513,6 +528,16 @@ Verified headless (lock via `org.gnome.ScreenSaver.Lock`, unlock via
 while locked, a `color-scheme` flip while locked was applied, and unlock wrote nothing; with
 `["user"]` the state was `INACTIVE` while locked and unlock rewrote a hand-set `icon-theme`.
 
+Rebase on lock after a runtime enable: with a `["user"]`-only extension ahead of this one in the shell's
+extension order, enabling this extension at runtime (Extensions app, `gnome-extensions enable`) puts it
+after that extension, and the next lock makes the shell disable and re-enable it once, which
+re-applies every target and the Night Light state. Reproduced headless (a no-op `["user"]` extension
+`aaa@test`; order `[probe, aaa, user-theme-sync]` became `[probe, user-theme-sync]` while locked):
+after the first lock `stopped following` and `following` were logged again and a manual `default`
+color-scheme and a hand-set `icon-theme` were rewritten to `prefer-dark` and the dark icon theme; the
+second lock cycle changed nothing. With both enabled at shell start (the login case; order
+`[user-theme-sync, probe, aaa]`) two lock cycles rewrote nothing.
+
 Nested testing: `gnome-shell --devkit` is listed in `gnome-shell --help` on this host and
 `mutter-devkit` 51.1 is installed (`rpm -q mutter-devkit`; `/usr/libexec/mutter-devkit`).
 Unverified: no devkit session has been run for this repo.
@@ -590,14 +615,17 @@ below.
   `shell-theme-light` edit wrote `icon-theme` and no `name`; re-enabling wrote the light value then
   current (`''`). The deferral log line appears only for an enabled shell target: none with
   `shell-theme-enabled` false and User Themes `INITIALIZED`, one after enabling the target.
-- Night Light follow, with a real gsd-color started on the private bus (24 checks, 0 failed, 0 `JS ERROR`):
+- Night Light follow, with a real gsd-color started on the private bus (24 checks, 0 `JS ERROR`; a
+  first version of the "window moved away" step moved `from` only 1 h ahead, which is the smear edge,
+  and failed in the reviewer's run (23 passed, 1 failed); with `from` 2 h ahead two parallel runs
+  passed 24 of 24):
   with the option off, Night Light turning on changed nothing and nothing was logged; turning the
   switch on while `night-light-enabled` was false set it true, wrote `prefer-dark` and left the
   schedule keys as they were; a manual `default` stayed through the `Temperature` signals and through
   `night-light-enabled` false (already light), and `night-light-enabled` true wrote `prefer-dark`,
   false wrote `default`; `DisabledUntilTomorrow` true left `NightLightActive` and the style as
-  they were; moving the schedule window away from the current time wrote `default`, back wrote
-  `prefer-dark`; with gsd-color stopped a manual flip stayed, and its restart applied the current
+  they were; moving the schedule window to start 2 h ahead (outside `from` minus the 1 h smear) wrote
+  `default`, moving it back around now wrote `prefer-dark`; with gsd-color stopped a manual flip stayed, and its restart applied the current
   state; switching off logged `stopped following`, left `night-light-enabled` true and later
   toggles wrote nothing; disabling the extension likewise; enabling it again with the option on and
   Night Light off applied `default` and did not turn Night Light on. Not exercised: a real login

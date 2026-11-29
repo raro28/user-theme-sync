@@ -9,7 +9,8 @@ Optional Dark Style Follows Night Light (off by default; the row shows Night Lig
 button that opens GNOME Settings' Displays panel): sets `color-scheme` to dark while GNOME
 Night Light is on and to light while it is off, at each change of Night Light's state. Turning the
 switch on also turns Night Light on (its schedule settings are left as they are). A style picked by
-hand stays until Night Light next turns on or off. It needs `gsd-color` (GNOME Settings Daemon)
+hand stays until Night Light next turns on or off. GNOME turns Night Light on up to an hour before
+the schedule's start time, so the dark style starts then. It needs `gsd-color` (GNOME Settings Daemon)
 running; without it nothing is written.
 
 Optional libadwaita override (off by default): symlinks the GTK theme's `gtk-4.0/` entries into
