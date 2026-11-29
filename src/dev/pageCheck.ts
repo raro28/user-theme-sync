@@ -200,7 +200,6 @@ followRow.active = true;
 check('night light: the switch writes only its key', [writes.splice(0), settings.get_boolean('follow-night-light')], [['follow-night-light=true'], true]);
 settings.set_boolean('follow-night-light', false);
 check('night light: external key change moves the switch', followRow.active, false);
-writes.length = 0;
 check('night light: the page wrote nothing to the Night Light schema', nlWrites, []);
 
 signals.disconnectAll();
