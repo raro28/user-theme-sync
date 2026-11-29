@@ -5,6 +5,14 @@ per-mode (light/dark) GTK3 theme, icon theme, cursor theme, and shell theme.
 
 The shell theme is applied through GNOME's **User Themes** extension (see Requires / Works with).
 
+Optional Dark Style Follows Night Light (off by default; the row shows Night Light's schedule and a
+button that opens GNOME Settings' Displays panel): sets `color-scheme` to dark while GNOME
+Night Light is on and to light while it is off, at each change of Night Light's state. Turning the
+switch on also turns Night Light on (its schedule settings are left as they are). A style picked by
+hand stays until Night Light next turns on or off. GNOME turns Night Light on up to an hour before
+the schedule's start time, so the dark style starts then. It needs `gsd-color` (GNOME Settings Daemon)
+running; without it nothing is written.
+
 Optional libadwaita override (off by default): symlinks the GTK theme's `gtk-4.0/` entries into
 `~/.config/gtk-4.0/`. Only links the extension created, recorded in
 `~/.local/state/user-theme-sync/libadwaita-links.json`, are ever replaced or removed; existing
@@ -28,6 +36,8 @@ Status: work in progress.
 | GTK 4, libadwaita, Glycin (`gi://Gly`, `gi://GlyGtk4`) | the preferences window and its wallpaper editor | yes |
 | GNOME's **User Themes** extension | the Shell theme target. Without it the Shell target is not applied (while that target is on, the preferences show a banner with an Enable button); the other targets work | optional |
 | **Per-Monitor Wallpaper** >= 3.0.0 | applying the wallpapers picked in the wallpaper section; it reads the `light`/`dark` config the editor writes. The preferences warn while it is not installed, enabled or running | optional |
+| GNOME Settings Daemon (`gsd-color`) | Dark Style Follows Night Light: its `NightLightActive` state, and the `night-light-enabled` setting the switch turns on | optional |
+| GNOME Settings (`gnome-control-center`) | the Night Light Settings button of that row, shown only when it is installed | optional |
 | **Mural** app | the "Open Mural" row, shown only when the app is installed. Use >= 2.0.0: older versions add a top-level `monitors` to a two-mode config, which Per-Monitor Wallpaper ignores | optional |
 
 Mural's wallpaper editor is bundled into the preferences at build time (the `mural` version pinned

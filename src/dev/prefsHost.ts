@@ -6,7 +6,8 @@
 // Flags: --style=light|dark  --user-themes=on|off|missing|failed  --libadwaita=on|off
 //        --conflict=on|off (user-owned ~/.config/gtk-4.0/gtk.css)  --error=on|off (link record not
 //        writable)  --pmw=on|off|missing|failed (Per-Monitor Wallpaper)  --mural=on|off
-//        --mural-launch=ok|fail  --size=WxH
+//        --mural-launch=ok|fail  --settings=on|off  --settings-launch=ok|fail (GNOME Settings)
+//        --night-light=off|auto|manual|missing (Night Light's schedule keys)  --size=WxH
 // The wallpaper editor is Mural's and real: it reads and writes
 // $XDG_CONFIG_HOME/per-monitor-wallpaper/config.json (GLib.get_user_config_dir()).
 import Adw from 'gi://Adw';
@@ -15,6 +16,7 @@ import GLib from 'gi://GLib';
 import Gtk from 'gi://Gtk?version=4.0';
 import { SignalConnections } from '../adapters/signals.js';
 import type { ExtensionStatus } from '../lib/extensions.js';
+import { NIGHT_LIGHT_ENABLED_KEY, NIGHT_LIGHT_SCHEMA, SCHEDULE_AUTOMATIC_KEY, SCHEDULE_FROM_KEY, SCHEDULE_TO_KEY } from '../lib/nightLight.js';
 import { LIBADWAITA_ENABLED_KEY } from '../lib/targets.js';
 import { buildPage } from '../ui/page.js';
 import { fakeCatalog } from './fakeCatalog.js';
@@ -58,6 +60,20 @@ for (const [key, value] of SEED) {
 
 const libadwaitaEnabled = settings.create_action(LIBADWAITA_ENABLED_KEY);
 
+/** Night Light's settings over a memory backend (the host's schema); null for --night-light=missing. */
+function fakeNightLight(): Gio.Settings | null {
+  const mode = flags.get('night-light') ?? 'auto';
+  const nlSchema = mode === 'missing' ? null : Gio.SettingsSchemaSource.get_default()?.lookup(NIGHT_LIGHT_SCHEMA, true);
+  if (!nlSchema) return null;
+  const nl = new Gio.Settings({ settings_schema: nlSchema, backend: Gio.memory_settings_backend_new() });
+  nl.set_boolean(NIGHT_LIGHT_ENABLED_KEY, mode !== 'off');
+  nl.set_boolean(SCHEDULE_AUTOMATIC_KEY, mode !== 'manual');
+  nl.set_double(SCHEDULE_FROM_KEY, 21.5);
+  nl.set_double(SCHEDULE_TO_KEY, 5.75);
+  return nl;
+}
+const nightLight = fakeNightLight();
+
 /** --user-themes / --pmw value as a fake extension status. */
 function extensionFlag(value = 'on'): ExtensionStatus {
   return {
@@ -76,6 +92,8 @@ const status = new FakeStatus(
     recordUnwritable: flags.get('error') === 'on',
     muralInstalled: flags.get('mural') !== 'off',
     muralLaunchFails: flags.get('mural-launch') === 'fail',
+    controlCenterInstalled: flags.get('settings') !== 'off',
+    controlCenterLaunchFails: flags.get('settings-launch') === 'fail',
   },
   settings,
   fakeCatalog,
@@ -127,6 +145,8 @@ app.connect('activate', () => {
   window.add_action(boolAction('user-gtk-css', () => env().userGtkCss, (v) => status.update({ userGtkCss: v })));
   window.add_action(boolAction('record-unwritable', () => env().recordUnwritable, (v) => status.update({ recordUnwritable: v })));
   window.add_action(boolAction('mural-installed', () => env().muralInstalled, (v) => status.update({ muralInstalled: v })));
+  window.add_action(boolAction('settings-installed', () => env().controlCenterInstalled, (v) => status.update({ controlCenterInstalled: v })));
+  window.add_action(boolAction('settings-launch-fails', () => env().controlCenterLaunchFails, (v) => status.update({ controlCenterLaunchFails: v })));
   window.add_action(boolAction('mural-launch-fails', () => env().muralLaunchFails, (v) => status.update({ muralLaunchFails: v })));
 
   const signals = new SignalConnections();
@@ -134,7 +154,7 @@ app.connect('activate', () => {
     signals.disconnectAll();
     return false;
   });
-  const page = buildPage(settings, fakeCatalog, status, libadwaitaEnabled, signals);
+  const page = buildPage(settings, fakeCatalog, status, libadwaitaEnabled, nightLight, signals);
 
   const menu = new Gio.Menu();
   menu.append('Dark style (system)', 'win.dark');
@@ -148,6 +168,8 @@ app.connect('activate', () => {
   menu.append('Per-Monitor Wallpaper failed to load', 'win.pmw-failed');
   menu.append('Mural installed', 'win.mural-installed');
   menu.append('Mural launch fails', 'win.mural-launch-fails');
+  menu.append('GNOME Settings installed', 'win.settings-installed');
+  menu.append('GNOME Settings launch fails', 'win.settings-launch-fails');
   const mockMenu = new Gtk.MenuButton({
     icon_name: 'applications-engineering-symbolic',
     tooltip_text: 'Fake status',

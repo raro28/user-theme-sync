@@ -62,5 +62,11 @@
       <default>false</default>
       <summary>Link the GTK theme's gtk-4.0 stylesheet into ~/.config/gtk-4.0</summary>
     </key>
+
+    <!-- Night Light: org.gnome.desktop.interface color-scheme follows org.gnome.SettingsDaemon.Color NightLightActive; turning it on sets org.gnome.settings-daemon.plugins.color night-light-enabled -->
+    <key name="follow-night-light" type="b">
+      <default>false</default>
+      <summary>Dark style while Night Light is on; turning this on turns Night Light on</summary>
+    </key>
   </schema>
 </schemalist>

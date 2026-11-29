@@ -26,6 +26,7 @@ shows live User Themes and libadwaita status (verified headless, see "Runtime ve
 | `shell` | Shell | `org.gnome.shell.extensions.user-theme name` | `shell-theme-enabled`, `shell-theme-light`, `shell-theme-dark` |
 | — | libadwaita override | symlinks in `$XDG_CONFIG_HOME/gtk-4.0/` (see "libadwaita override") | `libadwaita-enabled`; theme from `gtk-theme-<mode>` |
 | — | Wallpaper | not written on a mode flip (see "Relationship to per-monitor-wallpaper and Mural") | — |
+| — | Dark Style Follows Night Light | `org.gnome.desktop.interface color-scheme` (the input of every row above; see "Night Light follow") | `follow-night-light` |
 
 When writes happen (`src/runtime/themeSync.ts`, routing in `effectOfKeyChange`,
 `src/lib/plan.ts`): on extension enable and on each `color-scheme` change, every enabled target's
@@ -86,7 +87,10 @@ The GUI connects to the backend and holds no logic.
   `intentRecord`, `opStillValid`, `settledRecord`, `stateFileChange`), `paths.ts` (search
   paths, path normalization), `choices.ts` (`themeChoices`, the items of a per-mode theme row),
   `extensions.ts` (`extensionRunState`, `ExtensionStatus` (= `UserThemesStatus`),
-  `extensionProblem`, `userThemesBannerKind`, `enableExtensionLists`).
+  `extensionProblem`, `userThemesBannerKind`, `enableExtensionLists`), `nightLight.ts` (the keys and
+  schema names `FOLLOW_NIGHT_LIGHT_KEY`, `NIGHT_LIGHT_SCHEMA`, `NIGHT_LIGHT_ENABLED_KEY`,
+  `SCHEDULE_AUTOMATIC_KEY`, `SCHEDULE_FROM_KEY`, `SCHEDULE_TO_KEY`; `schemeForNightLight`;
+  `NightLightKeys`, `formatHour`, `nightLightSummary`; see "Night Light follow").
 - `src/adapters/` — thin Gio/GLib wrappers around `src/lib/`, shared by the shell and prefs
   processes: Gio/GioUnix/GLib/GObject imports only. `fs.ts`, `env.ts` (GLib dirs), `catalog.ts`
   (`loadCatalog`), `settings.ts` (`readSnapshot`, `currentMode`, `applyWrites`, `lookupSchema`,
@@ -95,12 +99,17 @@ The GUI connects to the backend and holds no logic.
   `libadwaitaStatus`), `signals.ts` (`SignalConnections`: handler ids, one `disconnectAll()`),
   `mural.ts` (`muralApp`; `launchMural(context)`: launches the Mural app via
   `GioUnix.DesktopAppInfo` with the caller's `Gio.AppLaunchContext`, throws when it is not
-  installed or the launch fails).
+  installed or the launch fails), `controlCenter.ts` (`controlCenterApp`; `launchNightLightSettings(context)`:
+  runs `gnome-control-center display`, the panel that holds Night Light), `nightLight.ts`
+  (`nightLightSettings`, `readNightLightKeys`, `enableNightLight`, `NightLightWatch`: gsd-color's
+  `NightLightActive` through a proxy).
   Prefs-process only: `status.ts` (`LiveStatus`, `StatusSnapshot`, see "Prefs status").
 - `src/runtime/` — shell-process only. `themeSync.ts` (`ThemeSync`): signal wiring, the deferred shell
-  write while locked, and logging.
+  write while locked, and logging. `nightLightFollow.ts` (`NightLightFollow`): the color-scheme writes
+  of "Night Light follow" and its proxy.
 - `src/extension.ts` — shell runtime entry (`Extension` from
-  `resource:///org/gnome/shell/extensions/extension.js`). Wiring only: starts/stops `ThemeSync`.
+  `resource:///org/gnome/shell/extensions/extension.js`). Wiring only: starts/stops `ThemeSync` and
+  `NightLightFollow`.
 - `src/prefs.ts` — prefs-process entry (`ExtensionPreferences` from
   `resource:///org/gnome/Shell/Extensions/js/extensions/prefs.js`). Wiring only: calls `addPage`
   (`src/ui/page.ts`) with `loadCatalog()`, a `LiveStatus` as `PrefsStatus` (with
@@ -111,9 +120,21 @@ The GUI connects to the backend and holds no logic.
   adds `buildPage(settings, catalog, status, libadwaitaEnabled, signals)` to the window with
   `settings.create_action('libadwaita-enabled')` and its own `SignalConnections`; on the window's
   `close-request`, and when building throws, it disconnects them and calls `release`.
-  `PrefsStatus` (snapshot, subscribe, `enableUserThemes`, `openMural(context)`) is in
+  `PrefsStatus` (snapshot, subscribe, `enableUserThemes`, `openMural(context)`, `openNightLightSettings(context)`) is in
   `src/ui/types.ts`; data types come from `src/lib/` and `src/adapters/`. Handlers on `settings`
   and `libadwaitaEnabled` are added to `signals`. Binding and presentation only.
+  `nightLightGroup` (`src/ui/nightLight.ts`), the first group of the page: an `Adw.SwitchRow` "Dark Style
+  Follows Night Light" bound to `settings.create_action('follow-night-light')` (`bindBoolAction`).
+  `nightLight` is gsd-color's `Gio.Settings` (null when its schema is not installed; the row is then
+  insensitive with the subtitle "Night Light settings are not installed"); its handler goes into
+  `signals`. The subtitle is `nightLightSummary(readNightLightKeys(nightLight))`: "Night Light is off"
+  while `night-light-enabled` is false, else "Sunset to sunrise" for the automatic schedule, else
+  "HH:MM – HH:MM" from `night-light-schedule-from`/`-to` (24 h; the dark style starts up to 1 h before
+  the "from" time, see "Night Light follow"). A flat suffix button (icon
+  `adw-external-link-symbolic`, tooltip "Night Light Settings") calls
+  `PrefsStatus.openNightLightSettings(context)` with its display's `Gdk.AppLaunchContext`; a thrown error
+  shows as a toast (`launchOrToast`, `src/ui/toast.ts`, shared with the Open Mural row); it shows while
+  `StatusSnapshot.controlCenterInstalled`. The page writes none of gsd-color's keys.
 - `src/dev/` — standalone gjs host for `src/ui/` with a fake catalog and fake status, and
   `pageCheck.ts`, `lifecycleCheck.ts` (`npm run check:gjs`, see "Build & verify loop")
   (development only; not shipped).
@@ -242,6 +263,54 @@ gjs `Adw.Application` reporting `Gtk.Label.get_color()`:
 - `Gtk.Settings.gtk_theme_name` reads `Adwaita-empty` in the libadwaita app, so the `gtk` target
   (`gtk-theme`) does not style libadwaita apps.
 
+## Night Light follow
+
+Opt-in (`follow-night-light`, default `false`; prefs row "Dark Style Follows Night Light"). While on,
+`org.gnome.desktop.interface color-scheme` follows gsd-color's `NightLightActive`: `prefer-dark`
+while it is true, `default` while it is false (`NightLightFollow`,
+`src/runtime/nightLightFollow.ts`; `schemeForNightLight`, `src/lib/nightLight.ts`, writes nothing
+when the current mode already is the wanted one, so `prefer-light` is not rewritten to `default`).
+
+- Writes happen when the extension starts with the option on, when the switch is turned on (the
+  current state) and at each `NightLightActive` transition. A color-scheme change by hand therefore
+  stays until the next transition. Other property changes (see the last fact below) write
+  nothing, and this extension's own writes need no bookkeeping.
+- Turning the switch on also sets `org.gnome.settings-daemon.plugins.color night-light-enabled` true
+  (`enableNightLight`, `src/adapters/nightLight.ts`); the schedule keys are not touched. Turning it
+  off, or disabling the extension, removes the handlers and the proxy and changes nothing in Night
+  Light. Starting the extension with the option on does not turn Night Light on.
+- `NightLightWatch` reads `NightLightActive` through a `Gio.DBusProxy` on the session bus
+  (`org.gnome.SettingsDaemon.Color`, `/org/gnome/SettingsDaemon/Color`) with `DO_NOT_AUTO_START`.
+  While gsd-color is not on the bus nothing is written; when it appears the current state is applied.
+  The extension starts before gsd-color at login (`org.gnome.SettingsDaemon.Color.service` has
+  `After=gnome-session-initialized.target`), so at login the extension is enabled first (from the unit file).
+- Prefs shows the row in the first group and writes only its key; the group's description states the
+  behavior (see "Architecture" for the row).
+
+`NightLightActive`, verified on this host (`gnome-settings-daemon` 51.1; gsd-color started on a
+private session bus without a shell, with the system bus address pointed at a missing socket so geoclue
+and colord are not reached; scratch scripts):
+
+- It follows `night-light-enabled` and the schedule, with a smear: with a manual window around now it
+  was false with `night-light-enabled` false, true with it true and false again with it false.
+  gsd-color sets it true from `schedule_from - smear` until `schedule_to`
+  (`gsd_night_light_frac_day_is_between (frac_day, schedule_from - smear, schedule_to)`,
+  `plugins/color/gsd-night-light.c` 51.1; `smear` is 1 h, lowered to the shorter of the window and
+  its complement). Measured with `night-light-enabled` true, manual window `from` = now + N s,
+  `to` = now + 5 h: N = 5400 and 3900 false, N = 3300, 3000, 1800 and 600 true. The dark style
+  therefore starts up to 1 h before the "from" time the row shows and ends at "to".
+- With `night-light-schedule-automatic` true and no cached location (`night-light-last-coordinates`
+  `(91.0, 181.0)`), `Sunrise`/`Sunset` were `-1` and `NightLightActive` followed the manual
+  `night-light-schedule-from`/`-to` (true with a window around now, false with one 2 h ahead), as
+  gsd-color's source does (`schedule_to <= 0 || schedule_from <= 0` → the manual keys). GNOME Settings'
+  Night Light page treats automatic as manual while `org.gnome.system.location enabled` is false
+  (`cc-night-light-page.c` 51: "only allow automatic if location is enabled"). The row's subtitle reads
+  the keys only, so it still says "Sunset to sunrise" in these cases.
+- `DisabledUntilTomorrow` set true (D-Bus, writable) left `NightLightActive` true (`Temperature` went
+  to the neutral value). The style does not follow "Disable until tomorrow".
+- In the 6 s after `night-light-enabled` was set true it emitted 23 `PropertiesChanged` signals: one
+  for `NightLightActive`, 22 for `Temperature` (about 50 ms apart).
+
 ## Build & verify loop
 
 ```bash
@@ -277,9 +346,13 @@ Run both after any change in `src/ui/` or `src/prefs.ts`.
   follows `muralInstalled`, passes a `Gdk.AppLaunchContext` and shows a failed launch as a toast;
   the wallpaper group's description and Per-Monitor Wallpaper hint for each `extensionProblem`;
   rows for values not in the catalog (`(not installed)`, `Don’t change` clears it, external key
-  changes rebuild the items); the User Themes banner states.
+  changes rebuild the items); the User Themes banner states; the Dark Style Follows Night Light row
+  (first group; the subtitle for Night Light off, automatic and manual and its live updates; the switch
+  writing only its key; the Night Light Settings button's visibility, launch context and failure
+  toast; nothing written to Night Light's schema).
 - `lifecycleCheck.ts` covers "Prefs window lifetime": 4 times, `addPage` into an
-  `Adw.PreferencesWindow` (fake catalog and status), present (realized), flip the toggle, close;
+  `Adw.PreferencesWindow` (fake catalog and status), present (realized), flip the Dark Style Follows
+  Night Light switch and the toggle, close;
   then 60 rounds of `System.gc()` plus main-loop iteration, and WeakRefs on every window,
   `Adw.PreferencesPage`, `Adw.PreferencesGroup` and `WallpaperEditor` must all be cleared. The
   check calls `WeakRef.deref()` only after the rounds: with a deref in each round the targets
@@ -329,7 +402,7 @@ record not writable, Per-Monitor Wallpaper installed / enabled / failed to load,
 Mural launch fails). Start-up flags:
 
 ```bash
-npm run prefs:host -- --style=dark --user-themes=on|off|missing|failed --pmw=on|off|missing|failed --libadwaita=on --conflict=on --error=on --mural=on|off --mural-launch=ok|fail --size=640x1000
+npm run prefs:host -- --style=dark --user-themes=on|off|missing|failed --pmw=on|off|missing|failed --libadwaita=on --conflict=on --error=on --mural=on|off --mural-launch=ok|fail --settings=on|off --settings-launch=ok|fail --night-light=off|auto|manual|missing --size=640x1000
 ```
 
 ## Prefs status
@@ -339,7 +412,7 @@ npm run prefs:host -- --style=dark --user-themes=on|off|missing|failed --pmw=on|
 `org.gnome.Shell.Extensions.GetExtensionInfo(uuid)` on `org.gnome.Shell` returns; `unknown` when
 it fails), `perMonitorWallpaper` (`perMonitorWallpaperStatus()` plus `state`, the same way),
 `libadwaita` (`status`, `conflicts`, `error` of `libadwaitaStatus(settings)`),
-`muralInstalled` (`muralApp() !== null`). It re-queries at once on `org.gnome.desktop.interface
+`muralInstalled` (`muralApp() !== null`), `controlCenterInstalled` (`controlCenterApp() !== null`). It re-queries at once on `org.gnome.desktop.interface
 color-scheme` and `org.gnome.shell enabled-extensions` / `disabled-extensions` changes and on the
 shell's `ExtensionStateChanged` D-Bus signal for User Themes or Per-Monitor Wallpaper (one
 subscription, filtered by UUID), and 300 ms
@@ -382,7 +455,9 @@ Schema `org.gnome.shell.extensions.user-theme-sync`, path
 `/org/gnome/shell/extensions/user-theme-sync/`, source
 `schemas/org.gnome.shell.extensions.user-theme-sync.gschema.xml`. Per target:
 `<target>-enabled` (`b`, default `false`), `<target>-light` and `<target>-dark` (`s`, default
-`''`). Plus `libadwaita-enabled` (`b`, default `false`). Key names are in the Targets table.
+`''`). Plus `libadwaita-enabled` and `follow-night-light` (`b`, default `false`). Key names are in
+the Targets table. `org.gnome.settings-daemon.plugins.color` is gsd-color's schema: only
+`night-light-enabled` is written, and only when `follow-night-light` is turned on.
 Renaming or retyping a key breaks existing users' settings; treat it as a breaking change.
 
 ## Dependency on User Themes
@@ -453,6 +528,16 @@ Verified headless (lock via `org.gnome.ScreenSaver.Lock`, unlock via
 while locked, a `color-scheme` flip while locked was applied, and unlock wrote nothing; with
 `["user"]` the state was `INACTIVE` while locked and unlock rewrote a hand-set `icon-theme`.
 
+Rebase on lock after a runtime enable: with a `["user"]`-only extension ahead of this one in the shell's
+extension order, enabling this extension at runtime (Extensions app, `gnome-extensions enable`) puts it
+after that extension, and the next lock makes the shell disable and re-enable it once, which
+re-applies every target and the Night Light state. Reproduced headless (a no-op `["user"]` extension
+`aaa@test`; order `[probe, aaa, user-theme-sync]` became `[probe, user-theme-sync]` while locked):
+after the first lock `stopped following` and `following` were logged again and a manual `default`
+color-scheme and a hand-set `icon-theme` were rewritten to `prefer-dark` and the dark icon theme; the
+second lock cycle changed nothing. With both enabled at shell start (the login case; order
+`[user-theme-sync, probe, aaa]`) two lock cycles rewrote nothing.
+
 Nested testing: `gnome-shell --devkit` is listed in `gnome-shell --help` on this host and
 `mutter-devkit` 51.1 is installed (`rpm -q mutter-devkit`; `/usr/libexec/mutter-devkit`).
 Unverified: no devkit session has been run for this repo.
@@ -465,8 +550,8 @@ Which check covers which code:
 |---|---|---|
 | `npm test` | `src/lib/*` | node, CI |
 | `npm run check:gjs` (`pageCheck.ts`, `lifecycleCheck.ts`) | `src/ui/*` with `src/dev/` fakes, `addPage` teardown and collection | gjs on a private broadway display, local |
-| Headless shell, backend | `src/extension.ts`, `src/runtime/*`, `src/adapters/*` except `status.ts` and `mural.ts` | headless gnome-shell, local, scratch scripts |
-| Headless shell, prefs | the real `dist/prefs.js`: `src/prefs.ts`, `LiveStatus`, `launchMural`, `src/ui/*` with the embedded editor | headless gnome-shell, local, scratch scripts |
+| Headless shell, backend | `src/extension.ts`, `src/runtime/*` (`NightLightFollow` included), `src/adapters/*` except `status.ts` and `mural.ts` | headless gnome-shell, local, scratch scripts |
+| Headless shell, prefs | the real `dist/prefs.js`: `src/prefs.ts`, `LiveStatus`, `launchMural`, `launchNightLightSettings`, `src/ui/*` with the embedded editor | headless gnome-shell, local, scratch scripts |
 
 Headless shell method (scripts are scratch, not in the repo): `env -i` with `HOME`,
 `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_CACHE_HOME`, `XDG_STATE_HOME`, `XDG_RUNTIME_DIR` set to
@@ -530,9 +615,36 @@ below.
   `shell-theme-light` edit wrote `icon-theme` and no `name`; re-enabling wrote the light value then
   current (`''`). The deferral log line appears only for an enabled shell target: none with
   `shell-theme-enabled` false and User Themes `INITIALIZED`, one after enabling the target.
+- Night Light follow, with a real gsd-color started on the private bus (24 checks, 0 `JS ERROR`, two
+  parallel runs; a "window moved away" step must move `from` more than 1 h ahead, past the smear):
+  with the option off, Night Light turning on changed nothing and nothing was logged; turning the
+  switch on while `night-light-enabled` was false set it true, wrote `prefer-dark` and left the
+  schedule keys as they were; a manual `default` stayed through the `Temperature` signals and through
+  `night-light-enabled` false (already light), and `night-light-enabled` true wrote `prefer-dark`,
+  false wrote `default`; `DisabledUntilTomorrow` true left `NightLightActive` and the style as
+  they were; moving the schedule window to start 2 h ahead (outside `from` minus the 1 h smear) wrote
+  `default`, moving it back around now wrote `prefer-dark`; with gsd-color stopped a manual flip stayed, and its restart applied the current
+  state; switching off logged `stopped following`, left `night-light-enabled` true and later
+  toggles wrote nothing; disabling the extension likewise; enabling it again with the option on and
+  Night Light off applied `default` and did not turn Night Light on. Not exercised: a real login
+  (gsd-color starting after the shell), a sunset or sunrise transition (the window was moved
+  instead).
 
 ### Prefs (`gnome-extensions prefs user-theme-sync@ekthor`)
 
+- Dark Style Follows Night Light row (real prefs, a real gsd-color on the private bus, screenshots through
+  the probe extension with `unsafe_mode`): the row is in the first group; the subtitle read
+  `Night Light is off`, `Sunset to sunrise` and `21:30 – 05:45` as `night-light-enabled` and
+  `night-light-schedule-automatic` changed, without reopening; turning the switch on set
+  `night-light-enabled` true and the open window turned dark, and `night-light-enabled` false turned
+  it light. A click on the Night Light Settings button (a virtual pointer through the probe) started
+  `/usr/bin/gnome-control-center display`, whose window opened on the Displays panel with a "Night
+  Light" row (the Night Light page is a sub-page of Displays; `gnome-control-center --list` lists
+  `display`, and the `display` panel source (`cc-display-panel.c`, gnome-51 branch) takes no
+  argument for it, so the button cannot open it directly). The window opened on the headless
+  display only. GNOME Settings needs `XDG_CURRENT_DESKTOP=GNOME` (`gnome-control-center --list`
+  printed "only supported under GNOME and Unity" without it). The failure toast is covered by
+  `pageCheck.ts` only.
 - Theme rows: the rows listed the scanned fake and system themes; picking `Fake Light` /
   `Fake Icons D` for the active mode set the key and the running extension wrote `gtk-theme` /
   `icon-theme` and the links. With `''` keys the Legacy apps, Icons and Cursor rows showed

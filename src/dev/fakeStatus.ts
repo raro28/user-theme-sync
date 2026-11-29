@@ -18,6 +18,9 @@ export interface FakeEnv {
   muralInstalled: boolean;
   /** openMural() throws. */
   muralLaunchFails: boolean;
+  controlCenterInstalled: boolean;
+  /** openNightLightSettings() throws. */
+  controlCenterLaunchFails: boolean;
 }
 
 /**
@@ -57,6 +60,7 @@ export class FakeStatus implements PrefsStatus {
       perMonitorWallpaper: { ...this.env.perMonitorWallpaper },
       libadwaita: this.libadwaita(),
       muralInstalled: this.env.muralInstalled,
+      controlCenterInstalled: this.env.controlCenterInstalled,
     };
   }
 
@@ -81,6 +85,15 @@ export class FakeStatus implements PrefsStatus {
     this.launchContext = context;
     if (this.env.muralLaunchFails) throw new Error('Fake: launch failed');
     this.notify('Fake: would launch Mural');
+  }
+
+  /** The context of the last openNightLightSettings() call. */
+  nightLightContext: Gio.AppLaunchContext | null = null;
+
+  openNightLightSettings(context: Gio.AppLaunchContext): void {
+    this.nightLightContext = context;
+    if (this.env.controlCenterLaunchFails) throw new Error('Fake: launch failed');
+    this.notify('Fake: would open GNOME Settings');
   }
 
   private libadwaita(): StatusSnapshot['libadwaita'] {
