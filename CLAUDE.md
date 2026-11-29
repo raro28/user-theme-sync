@@ -615,10 +615,8 @@ below.
   `shell-theme-light` edit wrote `icon-theme` and no `name`; re-enabling wrote the light value then
   current (`''`). The deferral log line appears only for an enabled shell target: none with
   `shell-theme-enabled` false and User Themes `INITIALIZED`, one after enabling the target.
-- Night Light follow, with a real gsd-color started on the private bus (24 checks, 0 `JS ERROR`; a
-  first version of the "window moved away" step moved `from` only 1 h ahead, which is the smear edge,
-  and failed in the reviewer's run (23 passed, 1 failed); with `from` 2 h ahead two parallel runs
-  passed 24 of 24):
+- Night Light follow, with a real gsd-color started on the private bus (24 checks, 0 `JS ERROR`, two
+  parallel runs; a "window moved away" step must move `from` more than 1 h ahead, past the smear):
   with the option off, Night Light turning on changed nothing and nothing was logged; turning the
   switch on while `night-light-enabled` was false set it true, wrote `prefer-dark` and left the
   schedule keys as they were; a manual `default` stayed through the `Temperature` signals and through
