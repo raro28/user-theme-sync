@@ -1,6 +1,6 @@
 {
   "name": "user-theme-sync",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "GNOME Shell extension: switch GTK, icon, cursor, shell themes with dark mode",
   "type": "module",
   "private": true,
