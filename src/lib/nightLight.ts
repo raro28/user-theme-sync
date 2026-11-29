@@ -20,7 +20,7 @@ export interface ScheduleKeys { automatic: boolean; from: number; to: number }
 const norm = (hour: number): number => (hour >= 0 && hour < 24 ? hour : ((hour % 24) + 24) % 24);
 
 /** A Sunrise/Sunset value gsd-color computed (it reports -1 until it has). */
-export function usableHour(hour: number): boolean {
+function usableHour(hour: number): boolean {
   return Number.isFinite(hour) && hour >= 0 && hour < 24;
 }
 
