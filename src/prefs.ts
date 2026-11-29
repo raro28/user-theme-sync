@@ -1,6 +1,7 @@
 import type Adw from 'gi://Adw';
 import { ExtensionPreferences } from 'resource:///org/gnome/Shell/Extensions/js/extensions/prefs.js';
 import { loadCatalog } from './adapters/catalog.js';
+import { launchNightLightSettings } from './adapters/controlCenter.js';
 import { launchMural } from './adapters/mural.js';
 import { nightLightSettings } from './adapters/nightLight.js';
 import { enableUserThemes } from './adapters/settings.js';
@@ -27,6 +28,7 @@ function prefsStatus(live: LiveStatus): PrefsStatus {
     subscribe: (onChange) => live.subscribe(onChange),
     enableUserThemes,
     openMural: launchMural,
+    openNightLightSettings: launchNightLightSettings,
   };
 }
 

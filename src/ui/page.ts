@@ -31,7 +31,7 @@ export function buildPage(
   const page = new Adw.PreferencesPage({ title: 'Themes', icon_name: 'applications-graphics-symbolic' });
   page.banner = userThemesBanner(settings, status, signals);
 
-  page.add(nightLightGroup(settings, nightLight, signals));
+  page.add(nightLightGroup(settings, nightLight, status, signals));
 
   // One mode is edited at a time, picked with the toggle group; it starts on the system mode.
   const view = new ModeView();

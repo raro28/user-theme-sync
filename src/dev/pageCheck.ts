@@ -15,7 +15,7 @@ import { WallpaperEditor } from 'mural';
 import { SignalConnections } from '../adapters/signals.js';
 import { notInstalledName } from '../lib/choices.js';
 import type { UserThemesStatus } from '../lib/extensions.js';
-import { NIGHT_LIGHT_SCHEMA, SCHEDULE_AUTOMATIC_KEY, SCHEDULE_FROM_KEY, SCHEDULE_TO_KEY } from '../lib/nightLight.js';
+import { NIGHT_LIGHT_ENABLED_KEY, NIGHT_LIGHT_SCHEMA, SCHEDULE_AUTOMATIC_KEY, SCHEDULE_FROM_KEY, SCHEDULE_TO_KEY } from '../lib/nightLight.js';
 import { LIBADWAITA_ENABLED_KEY } from '../lib/targets.js';
 import { buildPage } from '../ui/page.js';
 import { fakeCatalog } from './fakeCatalog.js';
@@ -30,17 +30,18 @@ settings.set_boolean('shell-theme-enabled', true);
 settings.set_string('icon-theme-light', 'NotInstalledIcons');
 settings.set_string('shell-theme-dark', 'MissingShell');
 settings.set_string('gtk-theme-dark', 'Orchis-Dark');
-const writes: string[] = [];
-settings.connect('changed', (_s, key) => writes.push(`${key}=${String(settings.get_value(key).unpack())}`));
 // Night Light's settings: the host's schema over a memory backend.
 const nlSchema = Gio.SettingsSchemaSource.get_default()?.lookup(NIGHT_LIGHT_SCHEMA, true);
 if (!nlSchema) throw new Error(`schema ${NIGHT_LIGHT_SCHEMA} not installed`);
 const nightLight = new Gio.Settings({ settings_schema: nlSchema, backend: Gio.memory_settings_backend_new() });
+nightLight.set_boolean(NIGHT_LIGHT_ENABLED_KEY, true);
 nightLight.set_boolean(SCHEDULE_AUTOMATIC_KEY, true);
 nightLight.set_double(SCHEDULE_FROM_KEY, 21.5);
 nightLight.set_double(SCHEDULE_TO_KEY, 5.75);
 const nlWrites: string[] = [];
 nightLight.connect('changed', (_s, key) => nlWrites.push(key));
+const writes: string[] = [];
+settings.connect('changed', (_s, key) => writes.push(`${key}=${String(settings.get_value(key).unpack())}`));
 
 let failed = 0;
 function check(name: string, got: unknown, want: unknown): void {
@@ -53,7 +54,7 @@ Adw.init();
 const ut = (p: Partial<UserThemesStatus>): UserThemesStatus => ({ installed: true, enabled: true, state: 'active', ...p });
 const status = new FakeStatus({
   mode: 'dark', userThemes: ut({}), perMonitorWallpaper: ut({}), userGtkCss: false, recordUnwritable: false,
-  muralInstalled: true, muralLaunchFails: false,
+  muralInstalled: true, muralLaunchFails: false, controlCenterInstalled: true, controlCenterLaunchFails: false,
 }, settings, fakeCatalog);
 const signals = new SignalConnections();
 // The editor's ConfigStore creates the config dir (gjs-check.sh: XDG_CONFIG_HOME in a temp dir).
@@ -163,24 +164,41 @@ check('banner: not installed', shown(), ['Shell themes need the User Themes exte
 settings.set_boolean('shell-theme-enabled', false);
 check('banner: shell target off', shown(), 'hidden');
 
-const followRow = walk(win).find((w) => w instanceof Adw.SwitchRow && w.title === 'Follow Night Light Schedule') as Adw.SwitchRow;
 const groups = walk(win).filter((w) => w instanceof Adw.PreferencesGroup);
+const followRow = walk(win).find((w) => w instanceof Adw.SwitchRow && w.title === 'Dark Style Follows Night Light') as Adw.SwitchRow;
 check('night light: first group holds the row', walk(groups[0]).includes(followRow), true);
-check('night light: off, automatic subtitle', [followRow.active, followRow.subtitle], [false, 'Dark style from sunset to sunrise']);
+check('night light: switch off, automatic schedule', [followRow.active, followRow.subtitle], [false, 'Sunset to sunrise']);
 nightLight.set_boolean(SCHEDULE_AUTOMATIC_KEY, false);
-check('night light: manual subtitle', followRow.subtitle, 'Dark style from 21:30 to 05:45');
+check('night light: manual schedule', followRow.subtitle, '21:30 – 05:45');
 nightLight.set_double(SCHEDULE_FROM_KEY, 6);
 nightLight.set_double(SCHEDULE_TO_KEY, 18.5);
-check('night light: manual hours edited', followRow.subtitle, 'Dark style from 06:00 to 18:30');
-nightLight.set_double(SCHEDULE_TO_KEY, 6);
-check('night light: from equals to', followRow.subtitle, 'Dark style all day');
+check('night light: manual hours edited', followRow.subtitle, '06:00 – 18:30');
+nightLight.set_boolean(NIGHT_LIGHT_ENABLED_KEY, false);
+check('night light: Night Light off', followRow.subtitle, 'Night Light is off');
+nightLight.set_boolean(NIGHT_LIGHT_ENABLED_KEY, true);
 nightLight.set_boolean(SCHEDULE_AUTOMATIC_KEY, true);
-check('night light: automatic again', followRow.subtitle, 'Dark style from sunset to sunrise');
+check('night light: back to automatic', followRow.subtitle, 'Sunset to sunrise');
 nlWrites.length = 0;
+const nlButton = () => walk(followRow).find((w) => w instanceof Gtk.Button && w.tooltip_text === 'Night Light Settings') as Gtk.Button;
+check('night light: settings button', [nlButton().visible, nlButton().has_css_class('flat')], [true, true]);
+status.update({ controlCenterInstalled: false });
+check('night light: settings button hidden without GNOME Settings', nlButton().visible, false);
+status.update({ controlCenterInstalled: true });
+nlButton().emit('clicked');
+check('night light: settings button passes a Gdk.AppLaunchContext', status.nightLightContext instanceof Gdk.AppLaunchContext, true);
+check('night light: no toast', labels().filter((l) => l.startsWith('Cannot open GNOME Settings')), []);
+status.update({ controlCenterLaunchFails: true });
+// The overlay shows one toast at a time: drop the Mural one first.
+(walk(win).find((w) => w instanceof Adw.ToastOverlay) as Adw.ToastOverlay).dismiss_all();
+while (GLib.MainContext.default().iteration(false));
+nlButton().emit('clicked');
+while (GLib.MainContext.default().iteration(false));
+check('night light: launch error toast', labels().filter((l) => l.startsWith('Cannot open GNOME Settings')), ['Cannot open GNOME Settings: Fake: launch failed']);
+status.update({ controlCenterLaunchFails: false });
 writes.length = 0;
 followRow.active = true;
-check('night light: switch writes the key', [writes.splice(0), settings.get_boolean('follow-night-light-schedule')], [['follow-night-light-schedule=true'], true]);
-settings.set_boolean('follow-night-light-schedule', false);
+check('night light: the switch writes only its key', [writes.splice(0), settings.get_boolean('follow-night-light')], [['follow-night-light=true'], true]);
+settings.set_boolean('follow-night-light', false);
 check('night light: external key change moves the switch', followRow.active, false);
 writes.length = 0;
 check('night light: the page wrote nothing to the Night Light schema', nlWrites, []);

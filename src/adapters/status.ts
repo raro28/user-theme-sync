@@ -9,6 +9,7 @@ import {
 } from '../lib/targets.js';
 import { gtk4ConfigDir, libadwaitaStatePath } from './env.js';
 import { libadwaitaStatus } from './libadwaita.js';
+import { controlCenterApp } from './controlCenter.js';
 import { muralApp } from './mural.js';
 import { currentMode, perMonitorWallpaperStatus, userThemesStatus } from './settings.js';
 import { SignalConnections } from './signals.js';
@@ -63,6 +64,8 @@ export interface StatusSnapshot {
   libadwaita: Pick<LinkPlan, 'status' | 'conflicts' | 'error'>;
   /** The Mural app (`dev.muy.Mural.desktop`) is installed. */
   muralInstalled: boolean;
+  /** GNOME Settings (`org.gnome.Settings.desktop`) is installed. */
+  controlCenterInstalled: boolean;
 }
 
 /**
@@ -146,6 +149,7 @@ export class LiveStatus {
       perMonitorWallpaper: { ...perMonitorWallpaperStatus(), state: this.runState(PER_MONITOR_WALLPAPER_UUID) },
       libadwaita: libadwaitaStatus(this.settings),
       muralInstalled: muralApp() !== null,
+      controlCenterInstalled: controlCenterApp() !== null,
     };
   }
 

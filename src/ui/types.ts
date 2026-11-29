@@ -9,4 +9,6 @@ export interface PrefsStatus {
   enableUserThemes(): void;
   /** Launches the Mural app with `context` (the page's display); throws when that fails. */
   openMural(context: Gio.AppLaunchContext): void;
+  /** Opens GNOME Settings at Night Light with `context` (the page's display); throws when that fails. */
+  openNightLightSettings(context: Gio.AppLaunchContext): void;
 }

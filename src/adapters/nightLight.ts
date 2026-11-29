@@ -1,44 +1,31 @@
 import Gio from 'gi://Gio';
-import GLib from 'gi://GLib';
 import {
-  NIGHT_LIGHT_SCHEMA, SCHEDULE_AUTOMATIC_KEY, SCHEDULE_FROM_KEY, SCHEDULE_TO_KEY, type ScheduleKeys, type SunTimes,
+  NIGHT_LIGHT_ENABLED_KEY, NIGHT_LIGHT_SCHEMA, SCHEDULE_AUTOMATIC_KEY, SCHEDULE_FROM_KEY, SCHEDULE_TO_KEY, type NightLightKeys,
 } from '../lib/nightLight.js';
 import { lookupSchema } from './settings.js';
 import { SignalConnections } from './signals.js';
 
 const COLOR_BUS_NAME = 'org.gnome.SettingsDaemon.Color';
 const COLOR_PATH = '/org/gnome/SettingsDaemon/Color';
+const ACTIVE_PROPERTY = 'NightLightActive';
 
-const LOGIN_PATH = '/org/freedesktop/login1';
-const LOGIN_MANAGER_IFACE = 'org.freedesktop.login1.Manager';
-
-/** gsd-color's settings, or null when its schema is not installed. */
-export function nightLightSettings(): Gio.Settings | null {
-  const schema = lookupSchema(NIGHT_LIGHT_SCHEMA);
-  return schema ? new Gio.Settings({ settings_schema: schema }) : null;
-}
-
-export function readScheduleKeys(settings: Gio.Settings): ScheduleKeys {
-  return {
-    automatic: settings.get_boolean(SCHEDULE_AUTOMATIC_KEY),
-    from: settings.get_double(SCHEDULE_FROM_KEY),
-    to: settings.get_double(SCHEDULE_TO_KEY),
-  };
-}
-
-/** Local wall-clock hour of the day (0 <= hour < 24), with minutes and seconds as the fraction. */
-export function hourNow(): number {
-  const now = GLib.DateTime.new_now_local();
-  return now.get_hour() + now.get_minute() / 60 + now.get_seconds() / 3600;
+/** Sets gsd-color's `night-light-enabled` true; 'no-schema' when its schema is not installed. */
+export function enableNightLight(): 'enabled' | 'already' | 'no-schema' {
+  const settings = nightLightSettings();
+  if (!settings) return 'no-schema';
+  if (settings.get_boolean(NIGHT_LIGHT_ENABLED_KEY)) return 'already';
+  settings.set_boolean(NIGHT_LIGHT_ENABLED_KEY, true);
+  return 'enabled';
 }
 
 /**
- * `Sunrise`/`Sunset` of gsd-color on the session bus, read from a proxy that never starts the
- * service. `times()` is null while the proxy is being created, the service is not on the bus or
- * its properties are not loaded; `onChange` runs when that or a value changes. `destroy()`
- * cancels the creation and disconnects the proxy.
+ * gsd-color's `NightLightActive` on the session bus, read from a proxy that never starts the
+ * service. `active()` is null while the proxy is being created, the service is not on the bus or
+ * its properties are not loaded. `onChange` runs after the proxy is created, when the service
+ * appears or vanishes and on every property change (gsd-color also changes `Temperature` often).
+ * `destroy()` cancels the creation and disconnects the proxy.
  */
-export class SunWatch {
+export class NightLightWatch {
   private proxy: Gio.DBusProxy | null = null;
   private readonly cancellable = new Gio.Cancellable();
   private readonly signals = new SignalConnections();
@@ -60,12 +47,10 @@ export class SunWatch {
       });
   }
 
-  times(): SunTimes | null {
+  active(): boolean | null {
     const proxy = this.proxy;
     if (!proxy || proxy.get_name_owner() === null) return null;
-    const sunrise = proxy.get_cached_property('Sunrise');
-    const sunset = proxy.get_cached_property('Sunset');
-    return sunrise && sunset ? { sunrise: sunrise.get_double(), sunset: sunset.get_double() } : null;
+    return proxy.get_cached_property(ACTIVE_PROPERTY)?.get_boolean() ?? null;
   }
 
   destroy(): void {
@@ -75,15 +60,17 @@ export class SunWatch {
   }
 }
 
-/**
- * Calls `onResume` after logind's PrepareForSleep(false) on `bus` (the system bus): GLib timeouts
- * run on the monotonic clock, which does not advance while suspended. Returns the unsubscribe function.
- */
-export function watchResume(bus: Gio.DBusConnection, onResume: () => void): () => void {
-  const id = bus.signal_subscribe(null, LOGIN_MANAGER_IFACE, 'PrepareForSleep', LOGIN_PATH, null, Gio.DBusSignalFlags.NONE,
-    (_bus, _sender, _path, _iface, _signal, params) => {
-      const [sleeping] = params.deepUnpack() as [boolean];
-      if (!sleeping) onResume();
-    });
-  return () => bus.signal_unsubscribe(id);
+/** gsd-color's settings, or null when its schema is not installed. */
+export function nightLightSettings(): Gio.Settings | null {
+  const schema = lookupSchema(NIGHT_LIGHT_SCHEMA);
+  return schema ? new Gio.Settings({ settings_schema: schema }) : null;
+}
+
+export function readNightLightKeys(settings: Gio.Settings): NightLightKeys {
+  return {
+    enabled: settings.get_boolean(NIGHT_LIGHT_ENABLED_KEY),
+    automatic: settings.get_boolean(SCHEDULE_AUTOMATIC_KEY),
+    from: settings.get_double(SCHEDULE_FROM_KEY),
+    to: settings.get_double(SCHEDULE_TO_KEY),
+  };
 }

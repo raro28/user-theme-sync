@@ -5,13 +5,6 @@ per-mode (light/dark) GTK3 theme, icon theme, cursor theme, and shell theme.
 
 The shell theme is applied through GNOME's **User Themes** extension (see Requires / Works with).
 
-Optional Follow Night Light Schedule (off by default): sets `color-scheme` to dark inside Night Light's
-schedule window and to light outside it (sunset to sunrise from the gsd-color service when the
-automatic schedule is on, else the manual from/to times), whether or not the warm filter is on. A
-style picked by hand stays until the next schedule edge. The automatic schedule uses sunrise and
-sunset once gsd-color has published them, which it does after starting with Night Light enabled;
-until then the manual from/to times apply.
-
 Optional libadwaita override (off by default): symlinks the GTK theme's `gtk-4.0/` entries into
 `~/.config/gtk-4.0/`. Only links the extension created, recorded in
 `~/.local/state/user-theme-sync/libadwaita-links.json`, are ever replaced or removed; existing
@@ -35,7 +28,6 @@ Status: work in progress.
 | GTK 4, libadwaita, Glycin (`gi://Gly`, `gi://GlyGtk4`) | the preferences window and its wallpaper editor | yes |
 | GNOME's **User Themes** extension | the Shell theme target. Without it the Shell target is not applied (while that target is on, the preferences show a banner with an Enable button); the other targets work | optional |
 | **Per-Monitor Wallpaper** >= 3.0.0 | applying the wallpapers picked in the wallpaper section; it reads the `light`/`dark` config the editor writes. The preferences warn while it is not installed, enabled or running | optional |
-| GNOME Settings Daemon (`gsd-color`, `org.gnome.settings-daemon.plugins.color`) | Follow Night Light Schedule: the schedule keys, and sunrise/sunset for the automatic schedule. Without the schema the preferences row is disabled | optional |
 | **Mural** app | the "Open Mural" row, shown only when the app is installed. Use >= 2.0.0: older versions add a top-level `monitors` to a two-mode config, which Per-Monitor Wallpaper ignores | optional |
 
 Mural's wallpaper editor is bundled into the preferences at build time (the `mural` version pinned
