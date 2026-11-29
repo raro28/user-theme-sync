@@ -13,10 +13,14 @@ hand stays until Night Light next turns on or off. GNOME turns Night Light on up
 the schedule's start time, so the dark style starts then. It needs `gsd-color` (GNOME Settings Daemon)
 running; without it nothing is written.
 
-Optional libadwaita override (off by default): symlinks the GTK theme's `gtk-4.0/` entries into
-`~/.config/gtk-4.0/`. Only links the extension created, recorded in
-`~/.local/state/user-theme-sync/libadwaita-links.json`, are ever replaced or removed; existing
-files and links there are left untouched. Running libadwaita apps pick up a change on restart.
+Optional libadwaita override (off by default): writes `~/.config/gtk-4.0/gtk.css`, which imports
+`~/.local/state/user-theme-sync/light.css` in the light style and `dark.css` in the dark style; each
+imports its mode's GTK theme's `gtk-4.0/gtk.css` (empty for a theme without one: stock Adwaita).
+libadwaita apps opened after it is turned on follow each light/dark switch while running; a theme
+change reaches them at their next switch to that style. The extension changes or removes only a
+`gtk.css` whose SHA-256 it recorded in `~/.local/state/user-theme-sync/libadwaita-links.json`; any
+other `gtk.css` there is left untouched and the override waits until it is moved away. Symlinks
+left by 0.2.0's override are removed when they still match its record.
 
 The preferences embed Mural's per-monitor wallpaper editor for each mode. The wallpapers are
 applied by the Per-Monitor Wallpaper extension; the preferences say so when it is not installed or
