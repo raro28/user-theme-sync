@@ -33,6 +33,6 @@
     "minimatch": "^11.0.1"
   },
   "dependencies": {
-    "mural": "github:raro28/mural#v2.0.0"
+    "mural": "github:raro28/mural#v2.1.0"
   }
 }
