@@ -552,6 +552,9 @@ which writes `enableExtensionLists` (`src/lib/extensions.ts`): the UUID appended
   file `''` = a removal); no code in this repo connects to it. Dependency `"mural": "github:raro28/mural#v2.1.0"` (package export `.` →
   `src/kit/index.ts`, TypeScript source type-checked by `npm run check`), bundled by esbuild into
   `dist/prefs.js`. The kit imports `gi://Gly` and `gi://GlyGtk4` (glycin) for thumbnails.
+  The Mural app needs no install for the editor; use app >= 2.0.0: v1.0.2's `config.ts` writes a
+  top-level `monitors` into a two-mode config, which Per-Monitor Wallpaper ignores once a `light` or
+  `dark` block exists (`per-monitor-wallpaper` `src/lib/config.ts`).
   Opening prefs creates `~/.config/per-monitor-wallpaper/` (`$XDG_CONFIG_HOME`; Mural's
   `ConfigStore` constructor, `GLib.mkdir_with_parents`, mode 0755) when it is missing;
   `config.json` is written only when a wallpaper, a default or a fit mode is picked or removed.
