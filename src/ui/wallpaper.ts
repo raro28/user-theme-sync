@@ -1,6 +1,7 @@
 import Adw from 'gi://Adw';
 import Gtk from 'gi://Gtk?version=4.0';
 import { WallpaperEditor } from 'mural';
+import type { StatusSnapshot } from '../adapters/status.js';
 import { extensionProblem, type ExtensionProblem } from '../lib/extensions.js';
 import type { ModeView } from './modeView.js';
 import { MODE_LABEL } from './targets.js';
@@ -22,9 +23,7 @@ const HINT_TITLE: Record<Exclude<ExtensionProblem, 'ok'>, string> = {
 export function wallpaperGroup(status: PrefsStatus, view: ModeView): Adw.PreferencesGroup {
   const group = new Adw.PreferencesGroup({ title: 'Wallpaper' });
   describe(group, status, view);
-  group.add(extensionHint(status));
-  group.add(wallpaperEditor(view));
-  group.add(openMuralRow(status));
+  group.add(editorSection(status, view));
   return group;
 }
 
@@ -40,7 +39,7 @@ function describe(group: Adw.PreferencesGroup, status: PrefsStatus, view: ModeVi
   status.subscribe(sync);
 }
 
-/** Shown while Per-Monitor Wallpaper, which applies the wallpapers, is not running. */
+/** Per-Monitor Wallpaper, which applies the wallpapers, is not running: the row's title says why. */
 function extensionHint(status: PrefsStatus): Adw.ActionRow {
   const row = new Adw.ActionRow({
     subtitle: `It applies the wallpapers picked here. They are saved to ${CONFIG}.`,
@@ -51,7 +50,6 @@ function extensionHint(status: PrefsStatus): Adw.ActionRow {
   const sync = () => {
     const problem = extensionProblem(status.snapshot().perMonitorWallpaper);
     if (problem !== 'ok') row.title = HINT_TITLE[problem];
-    row.visible = problem !== 'ok';
   };
   sync();
   status.subscribe(sync);
@@ -59,26 +57,49 @@ function extensionHint(status: PrefsStatus): Adw.ActionRow {
 }
 
 /**
- * Mural's WallpaperEditor for the mode `view` presents; the page's toggle drives it.
- * `watch()`, not `bind_property` (see ModeView's lifetime note): the handler on `view` holds the
- * editor, the row holds the editor's widget.
+ * The hint, the editor and the Open Mural row as one plain child of the group. The editor draws
+ * its own boxed list (Default Wallpaper), so it is not wrapped in a row of the group's list, and
+ * each row gets its own boxed list that hides with it (an empty group list draws a line).
  */
-function wallpaperEditor(view: ModeView): Adw.PreferencesRow {
-  const editor = new WallpaperEditor({ mode: view.mode, show_mode_toggle: false, margin_top: 12, margin_bottom: 12 });
-  view.watch((mode) => {
-    editor.mode = mode;
-  });
-  return new Adw.PreferencesRow({ activatable: false, focusable: false, child: editor });
+function editorSection(status: PrefsStatus, view: ModeView): Gtk.Box {
+  const box = new Gtk.Box({ orientation: Gtk.Orientation.VERTICAL, spacing: 12 });
+  box.append(boxedList(extensionHint(status), status, hintShown));
+  box.append(wallpaperEditor(view));
+  box.append(boxedList(openMuralRow(status), status, muralShown));
+  return box;
 }
 
-/** Shown while the Mural app is installed. */
-function openMuralRow(status: PrefsStatus): Adw.ButtonRow {
-  const open = new Adw.ButtonRow({ title: 'Open Mural', end_icon_name: 'adw-external-link-symbolic' });
-  open.connect('activated', () => launchOrToast(open, 'Mural', () => status.openMural(open.get_display().get_app_launch_context())));
+const hintShown = (s: StatusSnapshot) => extensionProblem(s.perMonitorWallpaper) !== 'ok';
+const muralShown = (s: StatusSnapshot) => s.muralInstalled;
+
+/** `row` in a boxed list that is shown while `shown` holds. */
+function boxedList(row: Gtk.ListBoxRow, status: PrefsStatus, shown: (snapshot: StatusSnapshot) => boolean): Gtk.ListBox {
+  const list = new Gtk.ListBox({ selection_mode: Gtk.SelectionMode.NONE, css_classes: ['boxed-list'] });
+  list.append(row);
   const sync = () => {
-    open.visible = status.snapshot().muralInstalled;
+    list.visible = shown(status.snapshot());
   };
   sync();
   status.subscribe(sync);
+  return list;
+}
+
+/**
+ * Mural's WallpaperEditor for the mode `view` presents; the page's toggle drives it.
+ * `watch()`, not `bind_property` (see ModeView's lifetime note): the handler on `view` holds the
+ * editor, the parent box holds the widget.
+ */
+function wallpaperEditor(view: ModeView): WallpaperEditor {
+  const editor = new WallpaperEditor({ mode: view.mode, show_mode_toggle: false });
+  view.watch((mode) => {
+    editor.mode = mode;
+  });
+  return editor;
+}
+
+/** Opens the Mural app. */
+function openMuralRow(status: PrefsStatus): Adw.ButtonRow {
+  const open = new Adw.ButtonRow({ title: 'Open Mural', end_icon_name: 'adw-external-link-symbolic' });
+  open.connect('activated', () => launchOrToast(open, 'Mural', () => status.openMural(open.get_display().get_app_launch_context())));
   return open;
 }

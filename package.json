@@ -1,6 +1,6 @@
 {
   "name": "user-theme-sync",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "GNOME Shell extension: switch GTK, icon, cursor, shell themes with dark mode",
   "type": "module",
   "private": true,
@@ -33,6 +33,6 @@
     "minimatch": "^11.0.1"
   },
   "dependencies": {
-    "mural": "github:raro28/mural#v2.0.0"
+    "mural": "github:raro28/mural#v2.1.0"
   }
 }

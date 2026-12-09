@@ -96,9 +96,9 @@ toggles.active_name = 'dark';
 check('dark after GC', viewed(), { toggle: 'dark', groups: [false, true], editor: 'dark' });
 
 const muralRow = () => walk(win).find((w) => w instanceof Adw.ButtonRow && w.title === 'Open Mural') as Adw.ButtonRow;
-check('Open Mural: installed', muralRow().visible, true);
+check('Open Mural: installed', muralRow().get_parent()?.visible, true);
 status.update({ muralInstalled: false });
-check('Open Mural: not installed', muralRow().visible, false);
+check('Open Mural: not installed', muralRow().get_parent()?.visible, false);
 status.update({ muralInstalled: true });
 const labels = () => walk(win).filter((w) => w instanceof Gtk.Label).map((l) => (l as Gtk.Label).label);
 muralRow().emit('activated');
@@ -112,7 +112,7 @@ status.update({ muralLaunchFails: false });
 
 const wallpaper = walk(win).find((w) => w instanceof Adw.PreferencesGroup && w.title === 'Wallpaper') as Adw.PreferencesGroup;
 const hint = walk(wallpaper).find((w) => w instanceof Adw.ActionRow && w.has_css_class('warning')) as Adw.ActionRow;
-const wallpaperState = () => [wallpaper.description, hint.visible ? hint.title : 'hidden'];
+const wallpaperState = () => [wallpaper.description, hint.get_parent()?.visible ? hint.title : 'hidden'];
 check('wallpaper: Per-Monitor Wallpaper active', wallpaperState(), ['Applied by Per-Monitor Wallpaper while the system style is dark.', 'hidden']);
 for (const [name, pmw, title] of [
   ['not installed', ut({ installed: false, enabled: false, state: 'unknown' }), 'Per-Monitor Wallpaper is not installed'],

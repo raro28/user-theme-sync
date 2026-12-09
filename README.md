@@ -25,10 +25,12 @@ left untouched, and the per-mode files it may import are still kept current. Sym
 files. Disabling or uninstalling the extension leaves the files; turning the override off removes
 them.
 
-The preferences embed Mural's per-monitor wallpaper editor for each mode. The wallpapers are
+The preferences embed Mural's per-monitor wallpaper editor for each mode: a wallpaper and fit mode
+per monitor, and a Default Wallpaper row for the monitors without their own picture ("Use Default"
+in a monitor's menu drops its own). The wallpapers are
 applied by the Per-Monitor Wallpaper extension; the preferences say so when it is not installed or
 not running. Opening the preferences creates `~/.config/per-monitor-wallpaper/` if it is missing;
-its `config.json` is written only when a wallpaper or fit mode is picked.
+its `config.json` is written only when a wallpaper, a default or a fit mode is picked or removed.
 
 Status: work in progress.
 
