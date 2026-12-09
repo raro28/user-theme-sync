@@ -411,8 +411,7 @@ use `watch()`, whose handler on the `ModeView` holds what it updates.
 The wallpaper editor (`src/ui/wallpaper.ts`) is Mural's `WallpaperEditor` with
 `show_mode_toggle: false`; `ModeView.watch()` sets its `mode`, and the section box holds its widget.
 The editor draws its own boxed list (the Default Wallpaper row below the monitor arrangement), so
-it is a plain child of the group (`editorSection`), not wrapped in an `Adw.PreferencesRow`: inside a
-row of the group's list, that list sat in a card (card in card, headless screenshot). The section
+it is a plain child of the group (`editorSection`), not wrapped in an `Adw.PreferencesRow`. The section
 box also holds the two rows, each in its own boxed list (`boxedList`) that hides with it: an empty
 list in the group's own listbox draws a line. The "Open Mural" row below the editor shows while
 `StatusSnapshot.muralInstalled` and calls
@@ -755,9 +754,9 @@ below.
   `dark.default.mode`, the row's file dialog (typed path) wrote `dark.default.file` and kept the
   mode, the tile menu's "Use Default" removed `dark.monitors["Meta-0"]`, the clear button removed
   `dark.default`; the light block was unchanged throughout. 3 more close/open cycles in one prefs
-  process: 0 `JS ERROR`, 0 `CRITICAL` in the shell and prefs logs. With the editor inside an
-  `Adw.PreferencesRow` the screenshot showed the Default Wallpaper list as a card inside the row's
-  card; with the editor as a plain child of the group it did not.
+  process: 0 `JS ERROR`, 0 `CRITICAL` in the shell and prefs logs. The editor is a plain child of the
+  group because it draws its own boxed list; the screenshot showed the Default Wallpaper list as one
+  card, not nested in another card.
 - Open Mural: it started `gjs -m /usr/share/mural/mural.js` with `XDG_ACTIVATION_TOKEN` and
   `DESKTOP_STARTUP_ID` in its environment (the `Gdk.AppLaunchContext`; launched with a null
   context, neither is set). A desktop entry whose `Exec` fails to execute did not make `launch()`
