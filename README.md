@@ -34,8 +34,14 @@ its `config.json` is written only when a wallpaper, a default or a fit mode is p
 
 Status: work in progress.
 
-![Preferences, light style](docs/screenshots/prefs-light.png)
-![Preferences, dark style](docs/screenshots/prefs-dark.png)
+The preferences have two pages: Style (Night Light, the themes per mode, libadwaita apps) and
+Wallpaper. Each page has a Light/Dark toggle that picks the mode being edited; switching it on one
+page switches it on the other.
+
+| | Light | Dark |
+|---|---|---|
+| Style | ![Style page, light style](docs/screenshots/prefs-style-light.png) | ![Style page, dark style](docs/screenshots/prefs-style-dark.png) |
+| Wallpaper | ![Wallpaper page, light style](docs/screenshots/prefs-wallpaper-light.png) | ![Wallpaper page, dark style](docs/screenshots/prefs-wallpaper-dark.png) |
 
 ## Requires / Works with
 
@@ -80,7 +86,7 @@ XDG_CONFIG_HOME=/tmp/sandbox npm run prefs:host   # same, wallpaper editor on a 
 The wallpaper editor (Mural's) writes `$XDG_CONFIG_HOME/per-monitor-wallpaper/config.json`,
 also in the standalone host.
 
-`npm run check:gjs` (needs `gjs`, `gtk4-broadwayd`, `libadwaita`) runs the preferences page
+`npm run check:gjs` (needs `gjs`, `gtk4-broadwayd`, `libadwaita`) runs the Style and Wallpaper page
 checks on a private display, including a check that closed preferences windows are collected.
 
 ## License

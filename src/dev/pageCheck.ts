@@ -1,7 +1,8 @@
-// Checks of src/ui/page.ts under gjs with the fake catalog and status: no writes while building
-// (the wallpaper config dir is created, empty),
-// the Light/Dark toggle drives the theme groups and the embedded WallpaperEditor before and after
-// forced GC (ModeView lifetime), the Open Mural row (launch context, error toast), the Per-Monitor
+// Checks of src/ui/page.ts (addPages into an Adw.PreferencesWindow) under gjs with the fake catalog
+// and status: the two pages and default size, no writes while building (the wallpaper config dir
+// is created, empty), each page's Light/Dark toggle drives the other, the theme groups and the
+// embedded WallpaperEditor before and after forced GC (ModeView lifetime), the Open Mural row
+// (launch context, error toast), the Per-Monitor
 // Wallpaper description and hint, rows for values not in the catalog, the
 // libadwaita group rows per override status, and the User Themes banner. Run via `npm run check:gjs`
 // (scripts/gjs-check.sh: private broadway display). usage: page-check.js <schema dir>
@@ -12,12 +13,11 @@ import GLib from 'gi://GLib';
 import Gtk from 'gi://Gtk?version=4.0';
 import System from 'system';
 import { WallpaperEditor } from 'mural';
-import { SignalConnections } from '../adapters/signals.js';
 import { notInstalledName } from '../lib/choices.js';
 import type { UserThemesStatus } from '../lib/extensions.js';
 import { NIGHT_LIGHT_ENABLED_KEY, NIGHT_LIGHT_SCHEMA, SCHEDULE_AUTOMATIC_KEY, SCHEDULE_FROM_KEY, SCHEDULE_TO_KEY } from '../lib/nightLight.js';
 import { LIBADWAITA_ENABLED_KEY } from '../lib/targets.js';
-import { buildPage } from '../ui/page.js';
+import { addPages } from '../ui/page.js';
 import { fakeCatalog } from './fakeCatalog.js';
 import { FakeStatus } from './fakeStatus.js';
 
@@ -56,14 +56,13 @@ const status = new FakeStatus({
   mode: 'dark', userThemes: ut({}), perMonitorWallpaper: ut({}), userGtkCss: false, recordUnwritable: false,
   muralInstalled: true, muralLaunchFails: false, controlCenterInstalled: true, controlCenterLaunchFails: false,
 }, settings, fakeCatalog);
-const signals = new SignalConnections();
 // The editor's ConfigStore creates the config dir (gjs-check.sh: XDG_CONFIG_HOME in a temp dir).
 const wallpaperDir = Gio.File.new_for_path(GLib.build_filenamev([GLib.get_user_config_dir(), 'per-monitor-wallpaper']));
 const dirState = () => (wallpaperDir.query_exists(null) ? [...wallpaperDir.enumerate_children('standard::name', Gio.FileQueryInfoFlags.NONE, null)].map((i) => i.get_name()) : 'absent');
 check('wallpaper config dir before building', dirState(), 'absent');
-const page = buildPage(settings, fakeCatalog, status, settings.create_action(LIBADWAITA_ENABLED_KEY), nightLight, signals);
-// Toasts go to the nearest Adw.ToastOverlay, as in Adw.PreferencesWindow.
-const win = new Adw.Window({ content: new Adw.ToastOverlay({ child: page }) });
+const win = new Adw.PreferencesWindow();
+// Toasts go to the nearest Adw.ToastOverlay: the window's own.
+addPages(win, settings, fakeCatalog, status, nightLight, () => status.destroy());
 check('writes while building', [writes, nlWrites], [[], []]);
 check('wallpaper config dir after building: created, empty', dirState(), []);
 
@@ -72,7 +71,14 @@ function walk(w: Gtk.Widget, out: Gtk.Widget[] = []): Gtk.Widget[] {
   for (let c = w.get_first_child(); c; c = c.get_next_sibling()) walk(c, out);
   return out;
 }
-const toggles = walk(win).find((w) => w instanceof Adw.ToggleGroup) as Adw.ToggleGroup;
+// One toggle group per page (the editor's own is hidden): the Style page's, then the Wallpaper page's.
+const [toggles, wallpaperToggles] = walk(win).filter((w) => w instanceof Adw.ToggleGroup && w.get_ancestor(WallpaperEditor.$gtype) === null) as Adw.ToggleGroup[];
+const pages = walk(win).filter((w) => w instanceof Adw.PreferencesPage && Boolean(w.name)) as Adw.PreferencesPage[];
+const stylePage = pages[0];
+const pageOf = (w: Gtk.Widget) => (w.get_ancestor(Adw.PreferencesPage.$gtype) as Adw.PreferencesPage).name;
+check('pages, default size', [pages.map((p) => [p.name, p.title]), win.default_width, win.default_height],
+  [[['style', 'Style'], ['wallpaper', 'Wallpaper']], 680, 860]);
+check('a toggle group on each page', [pageOf(toggles), pageOf(wallpaperToggles)], ['style', 'wallpaper']);
 const themeGroups = walk(win).filter((w) => w instanceof Adw.PreferencesGroup && w.title === 'Themes');
 const combos = walk(win).filter((w) => w instanceof Adw.ComboRow) as Adw.ComboRow[];
 const row = (mode: 0 | 1, title: string) => combos.filter((c) => c.title === title)[mode];
@@ -94,6 +100,13 @@ toggles.active_name = 'light';
 check('light after GC', viewed(), { toggle: 'light', groups: [true, false], editor: 'light' });
 toggles.active_name = 'dark';
 check('dark after GC', viewed(), { toggle: 'dark', groups: [false, true], editor: 'dark' });
+wallpaperToggles.active_name = 'light';
+check('Wallpaper page toggle light: Style toggle, groups, editor', viewed(), { toggle: 'light', groups: [true, false], editor: 'light' });
+wallpaperToggles.active_name = 'dark';
+check('Wallpaper page toggle dark, Style toggle follows', [viewed(), toggles.active_name], [{ toggle: 'dark', groups: [false, true], editor: 'dark' }, 'dark']);
+toggles.active_name = 'light';
+check('Style page toggle light, Wallpaper toggle follows', wallpaperToggles.active_name, 'light');
+toggles.active_name = 'dark';
 
 const muralRow = () => walk(win).find((w) => w instanceof Adw.ButtonRow && w.title === 'Open Mural') as Adw.ButtonRow;
 check('Open Mural: installed', muralRow().get_parent()?.visible, true);
@@ -180,7 +193,7 @@ toggles.active_name = 'dark';
 settings.set_boolean(LIBADWAITA_ENABLED_KEY, false);
 writes.length = 0;
 
-const banner = page.banner!;
+const banner = stylePage.banner!;
 // AdwBanner reads back a null button-label as '': no button either way.
 const shown = () => (banner.revealed ? [banner.title, banner.button_label || null] : 'hidden');
 check('banner: active', shown(), 'hidden');
@@ -233,6 +246,6 @@ settings.set_boolean('follow-night-light', false);
 check('night light: external key change moves the switch', followRow.active, false);
 check('night light: the page wrote nothing to the Night Light schema', nlWrites, []);
 
-signals.disconnectAll();
+win.close();
 print(failed ? `${failed} failed` : 'all passed');
 System.exit(failed ? 1 : 0);

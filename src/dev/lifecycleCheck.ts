@@ -1,7 +1,8 @@
 // Lifecycle check of the prefs window under gjs: N times, fill an Adw.PreferencesWindow with
-// addPage as src/prefs.ts does (fake catalog and status), present it (realized, on the private broadway
-// display), flip the follow-night-light switch and the Light/Dark toggle, close it (close-request teardown); then force GC and check
-// through WeakRefs that no window, page, group or WallpaperEditor is still alive.
+// addPages as src/prefs.ts does (fake catalog and status), present it and show both pages (realized,
+// on the private broadway display), flip the follow-night-light switch and each page's Light/Dark
+// toggle (the other toggle and the editor follow), close it (close-request teardown); then force GC
+// and check through WeakRefs that no window, page, group or WallpaperEditor is still alive.
 // Run via `npm run check:gjs` (scripts/gjs-check.sh). usage: lifecycle-check.js <schema dir> [n]
 import Adw from 'gi://Adw';
 import Gio from 'gi://Gio';
@@ -10,7 +11,7 @@ import Gtk from 'gi://Gtk?version=4.0';
 import System from 'system';
 import { WallpaperEditor } from 'mural';
 import { NIGHT_LIGHT_SCHEMA } from '../lib/nightLight.js';
-import { addPage } from '../ui/page.js';
+import { addPages } from '../ui/page.js';
 import { fakeCatalog } from './fakeCatalog.js';
 import { FakeStatus } from './fakeStatus.js';
 
@@ -56,16 +57,19 @@ function fill(window: Adw.PreferencesWindow, settings: Gio.Settings, i: number):
     userGtkCss: false, recordUnwritable: false, muralInstalled: true, muralLaunchFails: false,
     controlCenterInstalled: i % 2 === 0, controlCenterLaunchFails: false,
   }, settings, fakeCatalog);
-  addPage(window, settings, fakeCatalog, status, nightLight, () => status.destroy());
+  addPages(window, settings, fakeCatalog, status, nightLight, () => status.destroy());
 }
 
 /** One open-use-close cycle; returns nothing so no reference outlives it. */
 async function cycle(i: number): Promise<void> {
   const settings = new Gio.Settings({ settings_schema: schema!, backend: Gio.memory_settings_backend_new() });
-  const window = new Adw.PreferencesWindow({ default_width: 640, default_height: 1000 });
+  const window = new Adw.PreferencesWindow();
   fill(window, settings, i);
   window.present();
   await sleep(300);
+  // The Style page shows first; show the Wallpaper page too, so both are realized.
+  window.visible_page_name = 'wallpaper';
+  await sleep(100);
   const widgets = walk(window);
   track('window', window);
   for (const w of widgets) {
@@ -74,14 +78,19 @@ async function cycle(i: number): Promise<void> {
     else if (w instanceof WallpaperEditor) track('editor', w);
   }
   const editor = widgets.find((w) => w instanceof WallpaperEditor) as WallpaperEditor;
-  const toggles = widgets.find((w) => w instanceof Adw.ToggleGroup && w.get_ancestor(WallpaperEditor.$gtype) === null) as Adw.ToggleGroup;
+  const pages = widgets.filter((w) => w instanceof Adw.PreferencesPage && Boolean(w.name)) as Adw.PreferencesPage[];
+  check(`cycle ${i}: pages realized`, pages.map((p) => [p.name, p.get_realized()]), [['style', true], ['wallpaper', true]]);
   check(`cycle ${i}: editor realized`, editor.get_realized(), true);
   const follow = widgets.find((w) => w instanceof Adw.SwitchRow && w.title === 'Dark Style Follows Night Light') as Adw.SwitchRow;
   follow.active = true;
   check(`cycle ${i}: follow switch writes the key`, settings.get_boolean('follow-night-light'), true);
-  for (const mode of ['light', 'dark']) {
-    toggles.active_name = mode;
-    check(`cycle ${i}: editor follows ${mode}`, editor.mode, mode);
+  // One toggle group per page, both on one ModeView: each drives the other and the editor.
+  const toggles = widgets.filter((w) => w instanceof Adw.ToggleGroup && w.get_ancestor(WallpaperEditor.$gtype) === null) as Adw.ToggleGroup[];
+  for (const [t, toggle] of toggles.entries()) {
+    for (const mode of ['light', 'dark']) {
+      toggle.active_name = mode;
+      check(`cycle ${i}: toggle ${t} ${mode}: toggles, editor`, [toggles.map((g) => g.active_name), editor.mode], [[mode, mode], mode]);
+    }
   }
   window.close();
 }
