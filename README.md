@@ -34,8 +34,14 @@ its `config.json` is written only when a wallpaper, a default or a fit mode is p
 
 Status: work in progress.
 
-![Preferences, light style](docs/screenshots/prefs-light.png)
-![Preferences, dark style](docs/screenshots/prefs-dark.png)
+The preferences have two pages: Style (Night Light, the themes per mode, libadwaita apps) and
+Wallpaper. Each page has a Light/Dark toggle that picks the mode being edited; switching it on one
+page switches it on the other.
+
+| | Light | Dark |
+|---|---|---|
+| Style | ![Style page, light style](docs/screenshots/prefs-style-light.png) | ![Style page, dark style](docs/screenshots/prefs-style-dark.png) |
+| Wallpaper | ![Wallpaper page, light style](docs/screenshots/prefs-wallpaper-light.png) | ![Wallpaper page, dark style](docs/screenshots/prefs-wallpaper-dark.png) |
 
 ## Requires / Works with
 

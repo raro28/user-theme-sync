@@ -112,19 +112,26 @@ The GUI connects to the backend and holds no logic.
   `resource:///org/gnome/shell/extensions/extension.js`). Wiring only: starts/stops `ThemeSync` and
   `NightLightFollow`.
 - `src/prefs.ts` — prefs-process entry (`ExtensionPreferences` from
-  `resource:///org/gnome/Shell/Extensions/js/extensions/prefs.js`). Wiring only: calls `addPage`
+  `resource:///org/gnome/Shell/Extensions/js/extensions/prefs.js`). Wiring only: calls `addPages`
   (`src/ui/page.ts`) with `loadCatalog()`, a `LiveStatus` as `PrefsStatus` (with
   `enableUserThemes`, `launchMural`) and a release that destroys the `LiveStatus` (see "Prefs
   window lifetime").
 - `src/ui/` — GTK4/libadwaita widgets. Must not import `resource://` modules, so the
-  standalone host can load them. Entries: `addPage(window, settings, catalog, status, release)`
-  adds `buildPage(settings, catalog, status, libadwaitaEnabled, signals)` to the window with
-  `settings.create_action('libadwaita-enabled')` and its own `SignalConnections`; on the window's
-  `close-request`, and when building throws, it disconnects them and calls `release`.
+  standalone host can load them. Entry: `addPages(window, settings, catalog, status, nightLight,
+  release)` (`src/ui/page.ts`) adds two `Adw.PreferencesPage`s to the `Adw.PreferencesWindow`, which
+  shows them in a header-bar view switcher, and sets its default size to 680x860 (each page fits
+  without scrolling at 1920x1080; see "Runtime verification"):
+  - Style (`style`): the User Themes banner, `nightLightGroup`, `modeSwitcherGroup`, the per-mode
+    Themes groups, `libadwaitaGroup`;
+  - Wallpaper (`wallpaper`): its own `modeSwitcherGroup` on the same `ModeView`, `wallpaperGroup`.
+  The window keeps its own content (the prefs dialog requires `visible_page`) and toast overlay.
+  Handlers go into the window's own `SignalConnections` with
+  `settings.create_action('libadwaita-enabled')`; on the window's `close-request`, and when
+  building throws, it disconnects them and calls `release`.
   `PrefsStatus` (snapshot, subscribe, `enableUserThemes`, `openMural(context)`, `openNightLightSettings(context)`) is in
   `src/ui/types.ts`; data types come from `src/lib/` and `src/adapters/`. Handlers on `settings`
   and `libadwaitaEnabled` are added to `signals`. Binding and presentation only.
-  `nightLightGroup` (`src/ui/nightLight.ts`), the first group of the page: an `Adw.SwitchRow` "Dark Style
+  `nightLightGroup` (`src/ui/nightLight.ts`), the first group of the Style page: an `Adw.SwitchRow` "Dark Style
   Follows Night Light" bound to `settings.create_action('follow-night-light')` (`bindBoolAction`).
   `nightLight` is gsd-color's `Gio.Settings` (null when its schema is not installed; the row is then
   insensitive with the subtitle "Night Light settings are not installed"); its handler goes into
@@ -136,11 +143,6 @@ The GUI connects to the backend and holds no logic.
   `PrefsStatus.openNightLightSettings(context)` with its display's `Gdk.AppLaunchContext`; a thrown error
   shows as a toast (`launchOrToast`, `src/ui/toast.ts`, shared with the Open Mural row); it shows while
   `StatusSnapshot.controlCenterInstalled`. The page writes none of gsd-color's keys.
-  WIP (layout mock, see "Live-mock workflow"): `src/ui/layouts.ts` composes the same group builders
-  into the variants `current` (`buildPage`), `a`, `b`, `c` (`buildLayout(name, deps)`: window
-  content, the header bar a host adds buttons to, a default size); only the dev host and
-  `lifecycleCheck.ts` use it, `src/prefs.ts` keeps `addPage`. Several Light/Dark toggles
-  (`modeToggle`, `src/ui/perMode.ts`) may drive one `ModeView`; each follows it.
 - `src/dev/` — standalone gjs host for `src/ui/` with a fake catalog and fake status, and
   `pageCheck.ts`, `lifecycleCheck.ts` (`npm run check:gjs`, see "Build & verify loop")
   (development only; not shipped).
@@ -321,7 +323,7 @@ when the current mode already is the wanted one, so `prefer-light` is not rewrit
   While gsd-color is not on the bus nothing is written; when it appears the current state is applied.
   The extension starts before gsd-color at login (`org.gnome.SettingsDaemon.Color.service` has
   `After=gnome-session-initialized.target`), so at login the extension is enabled first (from the unit file).
-- Prefs shows the row in the first group and writes only its key; the group's description states the
+- Prefs shows the row in the first group of the Style page and writes only its key; the group's description states the
   behavior (see "Architecture" for the row).
 
 `NightLightActive`, verified on this host (`gnome-settings-daemon` 51.1; gsd-color started on a
@@ -376,8 +378,10 @@ unix socket in it, `GSETTINGS_BACKEND=memory`), so no window or connection reach
 display and nothing reaches dconf or the user's config. Each script exits 1 on a failed check.
 Run both after any change in `src/ui/` or `src/prefs.ts`.
 
-- `pageCheck.ts` builds the page with the fake catalog and status: no writes while building; the
-  wallpaper config dir is absent before building and exists, empty, after; the Light/Dark toggle
+- `pageCheck.ts` runs `addPages` into an `Adw.PreferencesWindow` with the fake catalog and status:
+  the pages Style and Wallpaper in that order and the default size 680x860; no writes while building; the
+  wallpaper config dir is absent before building and exists, empty, after; each page's Light/Dark toggle
+  drives the other page's toggle; the Style page's toggle
   drives the theme groups and the embedded `WallpaperEditor`'s `mode` before and after forced
   `System.gc()` (the check holds no JS reference to the editor across GC); the Open Mural row
   follows `muralInstalled`, passes a `Gdk.AppLaunchContext` and shows a failed launch as a toast;
@@ -388,10 +392,10 @@ Run both after any change in `src/ui/` or `src/prefs.ts`.
   (first group; the subtitle for Night Light off, automatic and manual and its live updates; the switch
   writing only its key; the Night Light Settings button's visibility, launch context and failure
   toast; nothing written to Night Light's schema).
-- `lifecycleCheck.ts` covers "Prefs window lifetime": 4 times per variant (`addPage` into an
-  `Adw.PreferencesWindow`, and each layout of `src/ui/layouts.ts` in an `Adw.Window`; fake catalog
-  and status), present (realized), show the page holding the editor, flip the Dark Style Follows
-  Night Light switch and each Light/Dark toggle (every toggle and the editor must follow), close;
+- `lifecycleCheck.ts` covers "Prefs window lifetime": 4 times, `addPages` into an
+  `Adw.PreferencesWindow` (fake catalog and status), present, show the Wallpaper page (both pages
+  realized), flip the Dark Style Follows Night Light switch and each page's toggle (the other toggle
+  and the editor follow), close;
   then 60 rounds of `System.gc()` plus main-loop iteration, and WeakRefs on every window,
   `Adw.PreferencesPage`, `Adw.PreferencesGroup` and `WallpaperEditor` must all be cleared. The
   check calls `WeakRef.deref()` only after the rounds: with a deref in each round the targets
@@ -405,30 +409,17 @@ npm run prefs:build                # build only
 gjs -m .dev-build/prefs-host.js    # run an existing host build
 ```
 
-The host is an `Adw.Application` (`NON_UNIQUE`) that opens an `Adw.ApplicationWindow` holding
-a layout from `buildLayout(...)` in `src/ui/layouts.ts` (WIP mock, one variant is kept):
-
-| `--layout=` | Layout | Default size |
-|---|---|---|
-| `current` (default) | `buildPage`, one scrolled page | 640x820 |
-| `a` | two pages in a header `Adw.ViewSwitcher`: Style (Night Light, toggle, Themes, libadwaita apps; the User Themes banner), Wallpaper (its own toggle, the wallpaper group); as `Adw.PreferencesWindow` shows two added pages | 680x860 |
-| `b` | toggle in the header bar, banner below it; Night Light, Themes, libadwaita apps left, Wallpaper right; one column below 860sp (`Adw.BreakpointBin`) | 1160x800 |
-| `c` | `Adw.NavigationSplitView` with an `Adw.ViewSwitcherSidebar`: Night Light, Themes (banner), libadwaita Apps, Wallpaper; the last three start with a toggle; below 640sp the sidebar is a page and an item pushes the content | 960x640 |
-
-The default sizes fit each page without scrolling at 1920x1080 (headless, two 1920x1080 monitors,
-host seed values, no banner or warning rows). The layout menu (left header button; in `c` the
-content header) opens a new window with the picked layout at its default size and closes the current
-one; `--size=WxH` sets the first window's size. Each window's handlers on `settings` and
-the status' subscribers are dropped when it closes.
-
-The page in each layout: an `Adw.ToggleGroup` (Light/Dark, "Now" badge on the
-system mode) selects the mode edited by the theme rows, the libadwaita group and the wallpaper
-editor. The selected mode is the `mode` property of `ModeView` (`src/ui/modeView.ts`).
+The host is an `Adw.Application` (`NON_UNIQUE`) that opens an `Adw.PreferencesWindow` filled by
+`addPages(...)` in `src/ui/page.ts`, as `gnome-extensions prefs` does. On each page an
+`Adw.ToggleGroup` (Light/Dark, "Now" badge on the system mode) selects the mode edited by the
+theme rows, the libadwaita group and the wallpaper editor; both toggle groups drive one `ModeView`
+(`src/ui/modeView.ts`, property `mode`), so switching on one page switches the other.
 A `ModeView` is kept alive only by JS references: GTK does not own it and a `GBinding` holds weak
 refs, so a `ModeView` held only by `bind_property` bindings is collected by GC and stops
-notifying. Rule: no `bind_property` on a `ModeView`. The toggle group's `notify::active-name`
-handler (`modeToggle`, `src/ui/perMode.ts`; one per toggle) holds it for the page's lifetime; dependents
-use `watch()`, whose handler on the `ModeView` holds what it updates.
+notifying. Rule: no `bind_property` on a `ModeView`. Each toggle group's `notify::active-name`
+handler (`modeSwitcherGroup`, `src/ui/perMode.ts`) holds it for the page's lifetime; dependents,
+the other toggle group included, use `watch()`, whose handler on the `ModeView` holds what it
+updates.
 The wallpaper editor (`src/ui/wallpaper.ts`) is Mural's `WallpaperEditor` with
 `show_mode_toggle: false`; `ModeView.watch()` sets its `mode`, and the section box holds its widget.
 The editor draws its own boxed list (the Default Wallpaper row below the monitor arrangement), so
@@ -437,7 +428,7 @@ box also holds the two rows, each in its own boxed list (`boxedList`) that hides
 list in the group's own listbox draws a line. The "Open Mural" row below the editor shows while
 `StatusSnapshot.muralInstalled` and calls
 `PrefsStatus.openMural(context)` with its display's `Gdk.AppLaunchContext`; a thrown error shows as a
-toast in the nearest `Adw.ToastOverlay` (`Adw.PreferencesWindow` has one; the host adds one). Above
+toast in the nearest `Adw.ToastOverlay` (the `Adw.PreferencesWindow`'s own). Above
 the editor, a warning row shows while Per-Monitor Wallpaper's `extensionProblem` is not `ok`
 (not installed, not enabled, failed to load, enabled but not running), and the group description
 names Per-Monitor Wallpaper as applying the wallpapers only while it is `ok`. The editor is real in
@@ -455,13 +446,13 @@ user-owned `gtk.css` and the fake unwritable record, in that order (`disabled`, 
 theme. The extension need not be
 installed. A window opens on the user's display.
 
-In the window: the header-bar menu button flips fake status
+In the window: a menu button the host adds to the window's header bar flips fake status
 (dark style, User Themes installed / enabled / failed to load, user-owned `~/.config/gtk-4.0/gtk.css`, override
 record not writable, Per-Monitor Wallpaper installed / enabled / failed to load, Mural installed,
 Mural launch fails). Start-up flags:
 
 ```bash
-npm run prefs:host -- --layout=current|a|b|c --style=dark --user-themes=on|off|missing|failed --pmw=on|off|missing|failed --libadwaita=on --conflict=on --error=on --mural=on|off --mural-launch=ok|fail --settings=on|off --settings-launch=ok|fail --night-light=off|auto|manual|missing --size=640x1000
+npm run prefs:host -- --style=dark --user-themes=on|off|missing|failed --pmw=on|off|missing|failed --libadwaita=on --conflict=on --error=on --mural=on|off --mural-launch=ok|fail --settings=on|off --settings-launch=ok|fail --night-light=off|auto|manual|missing --size=680x860
 ```
 
 ## Prefs status
@@ -487,12 +478,12 @@ created (about 4 s later in a scratch probe on this host). The theme catalog is 
 prefs window. `destroy()` (on `close-request`) disconnects its 6 handlers (`settings` `changed`,
 `color-scheme`, the two extension lists, the two monitors), cancels the monitors and the pending
 `GetExtensionInfo` calls, unsubscribes the D-Bus signal and drops the subscribers. `src/prefs.ts`
-loads the catalog first; `addPage` disconnects the page handlers and destroys the `LiveStatus`
-when building the page throws.
+loads the catalog first; `addPages` disconnects the page handlers and destroys the `LiveStatus`
+when building the pages throws.
 
 ## Prefs window lifetime
 
-After `close-request` the window, the page and every widget in it, the embedded
+After `close-request` the window, the pages and every widget in them, the embedded
 `WallpaperEditor` included, must be collectable (`lifecycleCheck.ts`). A JS handler connected on a
 widget stays rooted while the widget's GTK parent holds it (GJS toggle refs), and the handler keeps
 alive everything its closure scope (and the enclosing scopes) holds. Rules:
@@ -502,7 +493,7 @@ alive everything its closure scope (and the enclosing scopes) holds. Rules:
   `showForMode` (`src/ui/modeView.ts`) own per-mode visibility, so the closure scope holds only
   the row and data.
 - Handlers on objects that outlive the window (`settings`, the `libadwaita-enabled` action, the
-  status) go into `signals` or the status' subscribers; `addPage` drops both on `close-request`
+  status) go into `signals` or the status' subscribers; `addPages` drops both on `close-request`
   (`release` must clear the status' subscribers: `LiveStatus.destroy()`, `FakeStatus.destroy()`).
 - `fillPreferencesWindow` is not async and builds no closures itself (helpers `prefsStatus`,
   `releaser`): with the same body in an async function every closed window stayed alive
@@ -611,7 +602,7 @@ Which check covers which code:
 | Check | Code it runs | Where |
 |---|---|---|
 | `npm test` | `src/lib/*` | node, CI |
-| `npm run check:gjs` (`pageCheck.ts`, `lifecycleCheck.ts`) | `src/ui/*` with `src/dev/` fakes, `addPage` teardown and collection | gjs on a private broadway display, local |
+| `npm run check:gjs` (`pageCheck.ts`, `lifecycleCheck.ts`) | `src/ui/*` with `src/dev/` fakes, `addPages` teardown and collection | gjs on a private broadway display, local |
 | Headless shell, backend | `src/extension.ts`, `src/runtime/*` (`NightLightFollow` included), `src/adapters/*` except `status.ts` and `mural.ts` | headless gnome-shell, local, scratch scripts |
 | Headless shell, prefs | the real `dist/prefs.js`: `src/prefs.ts`, `LiveStatus`, `launchMural`, `launchNightLightSettings`, `src/ui/*` with the embedded editor | headless gnome-shell, local, scratch scripts |
 
@@ -719,6 +710,18 @@ below.
 
 ### Prefs (`gnome-extensions prefs user-theme-sync@ekthor`)
 
+- Two pages (two 1920x1080 virtual monitors, log lines added to the installed copy, 3 open/close
+  cycles in light, dark and light, 0 `JS ERROR`, 0 `CRITICAL`): the window opened at 680x860 with the pages
+  `style` and `wallpaper`, `visible_page` `style` and the title `User Theme Sync`. The Style page
+  did not scroll (753 px content), nor did the Wallpaper page (439 px). Switching to the Wallpaper
+  page and flipping its toggle moved the Style page's toggle with it; flipping the Style page's
+  toggle back moved both. The Open Mural row and the Night Light Settings button have the
+  window's `Adw.ToastOverlay` as their nearest overlay. With the User Themes banner and the
+  libadwaita conflict row both shown, the Style page scrolled by 40 px (808 px content, 768 px
+  view). The prefs process logged `Gjs-WARNING`: `Type GITypeInfo of property
+  Adw.PreferencesWindow::visible-page does not match ... Falling back to slow path` for the getter and
+  the setter, once per process.
+
 - Dark Style Follows Night Light row (real prefs, a real gsd-color on the private bus, screenshots through
   the probe extension with `unsafe_mode`): the row is in the first group; the subtitle read
   `Night Light is off`, `Sunset to sunrise` and `21:30 – 05:45` as `night-light-enabled` and
@@ -756,11 +759,10 @@ below.
   contents hid it; moving the state dir away (the record with it) showed the conflict row again,
   restoring it hid it. With WhiteSur-Light-blue as the light theme, the prefs window itself (a
   libadwaita app) was drawn with WhiteSur's title buttons.
-- Teardown (log lines added to the installed copy): `close-request` disconnected 12 page handlers
+- Teardown (log lines added to the installed copy): `close-request` disconnected 14 page handlers
   and 6 `LiveStatus` handlers, both monitors reported `is_cancelled()` true, the D-Bus signal was
   unsubscribed, later key and extension-list changes ran no re-query, and prefs reopened showing
-  them. ModeView lifetime: with a 1 s `System.gc()` timer prepended to the installed `prefs.js`,
-  the page switched the groups both ways.
+  them.
 - Embedded editor and window lifetime (two monitors, a seeded two-mode `config.json` with
   generated images, a `FinalizationRegistry` and a 1 s `System.gc()` timer prepended to the
   installed `prefs.js`): 4 cycles of open, Light/Dark/Light toggle, close in one prefs process;
