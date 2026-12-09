@@ -86,7 +86,7 @@ XDG_CONFIG_HOME=/tmp/sandbox npm run prefs:host   # same, wallpaper editor on a 
 The wallpaper editor (Mural's) writes `$XDG_CONFIG_HOME/per-monitor-wallpaper/config.json`,
 also in the standalone host.
 
-`npm run check:gjs` (needs `gjs`, `gtk4-broadwayd`, `libadwaita`) runs the preferences page
+`npm run check:gjs` (needs `gjs`, `gtk4-broadwayd`, `libadwaita`) runs the Style and Wallpaper page
 checks on a private display, including a check that closed preferences windows are collected.
 
 ## License

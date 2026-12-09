@@ -11,7 +11,7 @@ Target host: **Fedora 45, GNOME Shell 51.1** (`gtk4` 4.24.2, `libadwaita` 1.10.0
 `glib2` 2.90.1). `metadata.json` pins `shell-version` to `51`.
 
 Status: the extension applies all targets below (verified in a headless gnome-shell 51.1, see
-"Runtime verification"). The prefs page lists the scanned themes, edits the settings keys and
+"Runtime verification"). The Style page lists the scanned themes, edits the settings keys and
 shows live User Themes and libadwaita status (verified headless, see "Runtime verification").
 
 ## Targets
@@ -120,7 +120,8 @@ The GUI connects to the backend and holds no logic.
   standalone host can load them. Entry: `addPages(window, settings, catalog, status, nightLight,
   release)` (`src/ui/page.ts`) adds two `Adw.PreferencesPage`s to the `Adw.PreferencesWindow`, which
   shows them in a header-bar view switcher, and sets its default size to 680x860 (each page fits
-  without scrolling at 1920x1080; see "Runtime verification"):
+  without scrolling at 1920x1080, except the Style page with both the User Themes banner and the
+  libadwaita conflict row shown, which scrolls about 40 px; see "Runtime verification"):
   - Style (`style`): the User Themes banner, `nightLightGroup`, `modeSwitcherGroup`, the per-mode
     Themes groups, `libadwaitaGroup`;
   - Wallpaper (`wallpaper`): its own `modeSwitcherGroup` on the same `ModeView`, `wallpaperGroup`.
@@ -543,7 +544,7 @@ which writes `enableExtensionLists` (`src/lib/extensions.ts`): the UUID appended
   `{"light":{"default","monitors"},"dark":{"default","monitors"}}`. The legacy flat shape
   (`{"default","monitors"}`) is read as both modes; writers write only the new shape; a missing
   mode or monitor falls back to the other mode.
-- **Mural** (`../mural`, GTK4/libadwaita app) — the prefs page embeds Mural's kit
+- **Mural** (`../mural`, GTK4/libadwaita app) — the Wallpaper page embeds Mural's kit
   `WallpaperEditor`, which writes `<mode>.monitors[connector]` of that file when a wallpaper or
   fit mode is picked, and `<mode>.default` from its Default Wallpaper row (a monitor without its own
   entry shows and gets the default; a tile's fit menu has "Use Default", which removes that

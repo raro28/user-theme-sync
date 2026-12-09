@@ -12,7 +12,8 @@ import { installStyle } from './style.js';
 import type { PrefsStatus } from './types.js';
 import { wallpaperGroup } from './wallpaper.js';
 
-// Default window size: each page without scrolling on a 1920x1080 display.
+// Default window size: each page fits without scrolling on a 1920x1080 display, except the Style
+// page with both the User Themes banner and the libadwaita conflict row shown (about 40 px).
 const WIDTH = 680;
 const HEIGHT = 860;
 
