@@ -1,22 +1,17 @@
-// Lifecycle check of the prefs window under gjs: N times per variant, fill a window (an
-// Adw.PreferencesWindow with addPage as src/prefs.ts does, and an Adw.Window with each layout of
-// src/ui/layouts.ts; fake catalog and status), present it (realized, on the private broadway
-// display), show the page holding the editor, flip the follow-night-light switch and each
-// Light/Dark toggle (all toggles and the editor must follow), close it (close-request teardown);
-// then force GC and check through WeakRefs that no window, page, group or WallpaperEditor is
-// still alive. Run via `npm run check:gjs` (scripts/gjs-check.sh).
-// usage: lifecycle-check.js <schema dir> [n]
+// Lifecycle check of the prefs window under gjs: N times, fill an Adw.PreferencesWindow with
+// addPages as src/prefs.ts does (fake catalog and status), present it and show both pages (realized,
+// on the private broadway display), flip the follow-night-light switch and each page's Light/Dark
+// toggle (the other toggle and the editor follow), close it (close-request teardown); then force GC
+// and check through WeakRefs that no window, page, group or WallpaperEditor is still alive.
+// Run via `npm run check:gjs` (scripts/gjs-check.sh). usage: lifecycle-check.js <schema dir> [n]
 import Adw from 'gi://Adw';
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import Gtk from 'gi://Gtk?version=4.0';
 import System from 'system';
 import { WallpaperEditor } from 'mural';
-import { SignalConnections } from '../adapters/signals.js';
 import { NIGHT_LIGHT_SCHEMA } from '../lib/nightLight.js';
-import { LIBADWAITA_ENABLED_KEY } from '../lib/targets.js';
-import { buildLayout, LAYOUTS, type LayoutName } from '../ui/layouts.js';
-import { addPage } from '../ui/page.js';
+import { addPages } from '../ui/page.js';
 import { fakeCatalog } from './fakeCatalog.js';
 import { FakeStatus } from './fakeStatus.js';
 
@@ -46,17 +41,13 @@ function walk(w: Gtk.Widget, out: Gtk.Widget[] = []): Gtk.Widget[] {
   return out;
 }
 
-type Kind = 'window' | 'page' | 'group' | 'editor';
-const tracked = new Map<string, WeakRef<object>[]>();
-const track = (variant: string, kind: Kind, o: object) => {
-  const key = `${variant} ${kind}`;
-  if (!tracked.has(key)) tracked.set(key, []);
-  tracked.get(key)!.push(new WeakRef(o));
-};
-const count = (live: boolean) => Object.fromEntries([...tracked].map(([k, refs]) => [k, live ? refs.filter((r) => r.deref() !== undefined).length : refs.length]));
+const KINDS = ['window', 'page', 'group', 'editor'] as const;
+const tracked = new Map<(typeof KINDS)[number], WeakRef<object>[]>(KINDS.map((k) => [k, []]));
+const track = (kind: (typeof KINDS)[number], o: object) => tracked.get(kind)!.push(new WeakRef(o));
+const alive = () => Object.fromEntries(KINDS.map((k) => [k, tracked.get(k)!.filter((r) => r.deref() !== undefined).length]));
 
-/** Fake status and Night Light settings; Per-Monitor Wallpaper missing on odd cycles. */
-function fakes(settings: Gio.Settings, i: number): { status: FakeStatus; nightLight: Gio.Settings } {
+/** src/prefs.ts fillPreferencesWindow with the fake status; Per-Monitor Wallpaper missing on odd cycles. */
+function fill(window: Adw.PreferencesWindow, settings: Gio.Settings, i: number): void {
   const nlSchema = Gio.SettingsSchemaSource.get_default()?.lookup(NIGHT_LIGHT_SCHEMA, true);
   if (!nlSchema) throw new Error(`schema ${NIGHT_LIGHT_SCHEMA} not installed`);
   const nightLight = new Gio.Settings({ settings_schema: nlSchema, backend: Gio.memory_settings_backend_new() });
@@ -66,83 +57,39 @@ function fakes(settings: Gio.Settings, i: number): { status: FakeStatus; nightLi
     userGtkCss: false, recordUnwritable: false, muralInstalled: true, muralLaunchFails: false,
     controlCenterInstalled: i % 2 === 0, controlCenterLaunchFails: false,
   }, settings, fakeCatalog);
-  return { status, nightLight };
+  addPages(window, settings, fakeCatalog, status, nightLight, () => status.destroy());
 }
-
-/** src/prefs.ts fillPreferencesWindow with the fake status. */
-function fill(window: Adw.PreferencesWindow, settings: Gio.Settings, i: number): void {
-  const { status, nightLight } = fakes(settings, i);
-  addPage(window, settings, fakeCatalog, status, nightLight, () => status.destroy());
-}
-
-/** A layout as the dev host shows it: in a toast overlay, the same teardown as addPage. */
-function fillLayout(window: Adw.Window, layout: LayoutName, settings: Gio.Settings, i: number): void {
-  const { status, nightLight } = fakes(settings, i);
-  const signals = new SignalConnections();
-  const view = buildLayout(layout, {
-    settings, catalog: fakeCatalog, status, libadwaitaEnabled: settings.create_action(LIBADWAITA_ENABLED_KEY), nightLight, signals,
-  });
-  window.set_default_size(view.width, view.height);
-  window.content = new Adw.ToastOverlay({ child: view.content });
-  teardown(window, signals, status);
-}
-
-function teardown(window: Adw.Window, signals: SignalConnections, status: FakeStatus): void {
-  window.connect('close-request', () => {
-    signals.disconnectAll();
-    status.destroy();
-    return false;
-  });
-}
-
-// 'prefs': addPage into an Adw.PreferencesWindow (src/prefs.ts); the others: buildLayout in an Adw.Window.
-const VARIANTS = ['prefs', ...LAYOUTS] as const;
-type Variant = (typeof VARIANTS)[number];
-// Light/Dark toggles per variant, all on one ModeView.
-const TOGGLES: Record<Variant, number> = { prefs: 1, current: 1, a: 2, b: 1, c: 3 };
 
 /** One open-use-close cycle; returns nothing so no reference outlives it. */
-async function cycle(variant: Variant, i: number): Promise<void> {
+async function cycle(i: number): Promise<void> {
   const settings = new Gio.Settings({ settings_schema: schema!, backend: Gio.memory_settings_backend_new() });
-  let window: Adw.Window;
-  if (variant === 'prefs') {
-    const prefs = new Adw.PreferencesWindow({ default_width: 640, default_height: 1000 });
-    fill(prefs, settings, i);
-    window = prefs;
-  } else {
-    window = new Adw.Window();
-    fillLayout(window, variant, settings, i);
-  }
+  const window = new Adw.PreferencesWindow();
+  fill(window, settings, i);
   window.present();
   await sleep(300);
-  const name = `${variant} cycle ${i}`;
-  // Pages of A and C: show the one with the editor, so it is realized.
-  const stack = walk(window).find((w) => w instanceof Adw.ViewStack && w.get_child_by_name('wallpaper') !== null) as Adw.ViewStack | undefined;
-  if (stack) {
-    stack.visible_child_name = 'wallpaper';
-    await sleep(100);
-  }
-  if (variant === 'c') {
-    check(`${name}: content title follows the page`, (stack!.get_ancestor(Adw.NavigationPage.$gtype) as Adw.NavigationPage).title, 'Wallpaper');
-  }
+  // The Style page shows first; show the Wallpaper page too, so both are realized.
+  window.visible_page_name = 'wallpaper';
+  await sleep(100);
   const widgets = walk(window);
-  track(variant, 'window', window);
+  track('window', window);
   for (const w of widgets) {
-    if (w instanceof Adw.PreferencesPage) track(variant, 'page', w);
-    else if (w instanceof Adw.PreferencesGroup) track(variant, 'group', w);
-    else if (w instanceof WallpaperEditor) track(variant, 'editor', w);
+    if (w instanceof Adw.PreferencesPage) track('page', w);
+    else if (w instanceof Adw.PreferencesGroup) track('group', w);
+    else if (w instanceof WallpaperEditor) track('editor', w);
   }
   const editor = widgets.find((w) => w instanceof WallpaperEditor) as WallpaperEditor;
-  const toggles = widgets.filter((w) => w instanceof Adw.ToggleGroup && w.get_ancestor(WallpaperEditor.$gtype) === null) as Adw.ToggleGroup[];
-  check(`${name}: editor realized`, editor.get_realized(), true);
+  const pages = widgets.filter((w) => w instanceof Adw.PreferencesPage && Boolean(w.name)) as Adw.PreferencesPage[];
+  check(`cycle ${i}: pages realized`, pages.map((p) => [p.name, p.get_realized()]), [['style', true], ['wallpaper', true]]);
+  check(`cycle ${i}: editor realized`, editor.get_realized(), true);
   const follow = widgets.find((w) => w instanceof Adw.SwitchRow && w.title === 'Dark Style Follows Night Light') as Adw.SwitchRow;
   follow.active = true;
-  check(`${name}: follow switch writes the key`, settings.get_boolean('follow-night-light'), true);
-  check(`${name}: Light/Dark toggles`, toggles.length, TOGGLES[variant]);
+  check(`cycle ${i}: follow switch writes the key`, settings.get_boolean('follow-night-light'), true);
+  // One toggle group per page, both on one ModeView: each drives the other and the editor.
+  const toggles = widgets.filter((w) => w instanceof Adw.ToggleGroup && w.get_ancestor(WallpaperEditor.$gtype) === null) as Adw.ToggleGroup[];
   for (const [t, toggle] of toggles.entries()) {
     for (const mode of ['light', 'dark']) {
       toggle.active_name = mode;
-      check(`${name}: toggle ${t} ${mode}: toggles, editor`, [toggles.map((g) => g.active_name), editor.mode], [toggles.map(() => mode), mode]);
+      check(`cycle ${i}: toggle ${t} ${mode}: toggles, editor`, [toggles.map((g) => g.active_name), editor.mode], [[mode, mode], mode]);
     }
   }
   window.close();
@@ -160,11 +107,10 @@ async function collect(): Promise<void> {
 
 async function main(): Promise<void> {
   Adw.init();
-  for (const variant of VARIANTS) for (let i = 0; i < N; i++) await cycle(variant, i);
+  for (let i = 0; i < N; i++) await cycle(i);
   await collect();
-  const total = count(false);
-  print(`tracked: ${JSON.stringify(total)}`);
-  check(`alive after ${N} cycles per variant`, count(true), Object.fromEntries(Object.keys(total).map((k) => [k, 0])));
+  print(`tracked: ${JSON.stringify(Object.fromEntries(KINDS.map((k) => [k, tracked.get(k)!.length])))}`);
+  check(`alive after ${N} cycles`, alive(), Object.fromEntries(KINDS.map((k) => [k, 0])));
 }
 
 const loop = new GLib.MainLoop(null, false);
