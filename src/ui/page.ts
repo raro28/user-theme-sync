@@ -27,20 +27,36 @@ export function buildPage(
   nightLight: Gio.Settings | null,
   signals: SignalConnections,
 ): Adw.PreferencesPage {
+  const d: PageDeps = { settings, catalog, status, libadwaitaEnabled, nightLight, signals };
   installStyle();
   const page = new Adw.PreferencesPage({ title: 'Themes', icon_name: 'applications-graphics-symbolic' });
-  page.banner = userThemesBanner(settings, status, signals);
+  page.banner = userThemesBanner(d);
 
   page.add(nightLightGroup(settings, nightLight, status, signals));
 
-  // One mode is edited at a time, picked with the toggle group; it starts on the system mode.
-  const view = new ModeView();
-  view.mode = status.snapshot().mode;
+  const view = newModeView(status);
   page.add(modeSwitcherGroup(status, view));
   for (const group of perModeGroups(settings, catalog, view, signals)) page.add(group);
   page.add(libadwaitaGroup(settings, catalog, status, libadwaitaEnabled, view, signals));
   page.add(wallpaperGroup(status, view));
   return page;
+}
+
+/** What the page's groups bind to; see `buildPage`. */
+export interface PageDeps {
+  settings: Gio.Settings;
+  catalog: Catalog;
+  status: PrefsStatus;
+  libadwaitaEnabled: Gio.Action;
+  nightLight: Gio.Settings | null;
+  signals: SignalConnections;
+}
+
+/** One mode is edited at a time, picked with the toggle group(s); it starts on the system mode. */
+export function newModeView(status: PrefsStatus): ModeView {
+  const view = new ModeView();
+  view.mode = status.snapshot().mode;
+  return view;
 }
 
 /**
@@ -79,7 +95,7 @@ const BANNER_TITLE: Record<Exclude<UserThemesBannerKind, 'hidden'>, string> = {
 };
 
 /** Shown while the shell target is on and User Themes is not ACTIVE (`userThemesBannerKind`). */
-function userThemesBanner(settings: Gio.Settings, status: PrefsStatus, signals: SignalConnections): Adw.Banner {
+export function userThemesBanner({ settings, status, signals }: PageDeps): Adw.Banner {
   const key = settingsKey('shell', 'enabled');
   const banner = new Adw.Banner();
   const sync = () => {

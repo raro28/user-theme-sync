@@ -11,9 +11,18 @@ import { showForMode, type ModeView } from './modeView.js';
 import { MODE_ICON, MODE_LABEL, TARGETS, type TargetMeta } from './targets.js';
 import type { PrefsStatus } from './types.js';
 
-/** Light/Dark toggle group selecting the mode being edited; the system mode is badged. */
+/** `modeToggle` as the only child of a group. */
 export function modeSwitcherGroup(status: PrefsStatus, view: ModeView): Adw.PreferencesGroup {
   const group = new Adw.PreferencesGroup();
+  group.add(modeToggle(status, view));
+  return group;
+}
+
+/**
+ * Light/Dark toggle group selecting the mode being edited; the system mode is badged. Several
+ * toggles may drive one `view`; each follows it.
+ */
+export function modeToggle(status: PrefsStatus, view: ModeView): Adw.ToggleGroup {
   const toggles = new Adw.ToggleGroup({ halign: Gtk.Align.CENTER, homogeneous: true });
   toggles.add_css_class('round');
   const badges = new Map<Mode, Gtk.Label>();
@@ -41,8 +50,7 @@ export function modeSwitcherGroup(status: PrefsStatus, view: ModeView): Adw.Pref
     const name = toggles.active_name;
     if (name === 'light' || name === 'dark') view.mode = name;
   });
-  group.add(toggles);
-  return group;
+  return toggles;
 }
 
 /** One group per mode, only the viewed one visible. */
