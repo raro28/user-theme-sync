@@ -409,8 +409,13 @@ notifying. Rule: no `bind_property` on a `ModeView`. The toggle group's `notify:
 handler (`modeSwitcherGroup`, `src/ui/perMode.ts`) holds it for the page's lifetime; dependents
 use `watch()`, whose handler on the `ModeView` holds what it updates.
 The wallpaper editor (`src/ui/wallpaper.ts`) is Mural's `WallpaperEditor` with
-`show_mode_toggle: false`; `ModeView.watch()` sets its `mode`, and its row holds its widget. The
-"Open Mural" row below it shows while `StatusSnapshot.muralInstalled` and calls
+`show_mode_toggle: false`; `ModeView.watch()` sets its `mode`, and the section box holds its widget.
+The editor draws its own boxed list (the Default Wallpaper row below the monitor arrangement), so
+it is a plain child of the group (`editorSection`), not wrapped in an `Adw.PreferencesRow`: inside a
+row of the group's list, that list sat in a card (card in card, headless screenshot). The section
+box also holds the two rows, each in its own boxed list (`boxedList`) that hides with it: an empty
+list in the group's own listbox draws a line. The "Open Mural" row below the editor shows while
+`StatusSnapshot.muralInstalled` and calls
 `PrefsStatus.openMural(context)` with its display's `Gdk.AppLaunchContext`; a thrown error shows as a
 toast in the nearest `Adw.ToastOverlay` (`Adw.PreferencesWindow` has one; the host adds one). Above
 the editor, a warning row shows while Per-Monitor Wallpaper's `extensionProblem` is not `ok`
@@ -529,12 +534,15 @@ which writes `enableExtensionLists` (`src/lib/extensions.ts`): the UUID appended
   mode or monitor falls back to the other mode.
 - **Mural** (`../mural`, GTK4/libadwaita app) — the prefs page embeds Mural's kit
   `WallpaperEditor`, which writes `<mode>.monitors[connector]` of that file when a wallpaper or
-  fit mode is picked. Dependency `"mural": "github:raro28/mural#v2.0.0"` (package export `.` →
+  fit mode is picked, and `<mode>.default` from its Default Wallpaper row (a monitor without its own
+  entry shows and gets the default; a tile's fit menu has "Use Default", which removes that
+  monitor's entry). It emits `entry-written` for those writes too (connector `''` = the default,
+  file `''` = a removal); no code in this repo connects to it. Dependency `"mural": "github:raro28/mural#v2.1.0"` (package export `.` →
   `src/kit/index.ts`, TypeScript source type-checked by `npm run check`), bundled by esbuild into
   `dist/prefs.js`. The kit imports `gi://Gly` and `gi://GlyGtk4` (glycin) for thumbnails.
   Opening prefs creates `~/.config/per-monitor-wallpaper/` (`$XDG_CONFIG_HOME`; Mural's
   `ConfigStore` constructor, `GLib.mkdir_with_parents`, mode 0755) when it is missing;
-  `config.json` is written only when a wallpaper or fit mode is picked.
+  `config.json` is written only when a wallpaper, a default or a fit mode is picked or removed.
   "Open Mural" launches the app (`dev.muy.Mural.desktop`) with the row's display launch context, is
   hidden when it is not installed, and shows a failed launch as a toast.
 - The wallpaper group's description names Per-Monitor Wallpaper as applying the wallpapers only
@@ -739,6 +747,17 @@ below.
   `config.json` inode, mtime, size and sha256 and the dir listing were unchanged; all 4 windows
   and 3 editors were finalized before the prefs process exited idle (the editor of the last
   window was not, within the 8 s before exit).
+- Mural 2.1.0 editor (real prefs, `gnome-extensions prefs`, two virtual monitors, a seeded two-mode
+  v2 `config.json` with generated images, one monitor with its own picture and one inheriting the
+  default, a 1 s `System.gc()` timer prepended to the installed `prefs.js`, `GDK_DEBUG=no-portals`
+  for GTK's own file dialog because the portal chooser is absent headless): the toggle switched the
+  editor Light to Dark and back after the GC wait; the Default Wallpaper row's fit menu wrote
+  `dark.default.mode`, the row's file dialog (typed path) wrote `dark.default.file` and kept the
+  mode, the tile menu's "Use Default" removed `dark.monitors["Meta-0"]`, the clear button removed
+  `dark.default`; the light block was unchanged throughout. 3 more close/open cycles in one prefs
+  process: 0 `JS ERROR`, 0 `CRITICAL` in the shell and prefs logs. With the editor inside an
+  `Adw.PreferencesRow` the screenshot showed the Default Wallpaper list as a card inside the row's
+  card; with the editor as a plain child of the group it did not.
 - Open Mural: it started `gjs -m /usr/share/mural/mural.js` with `XDG_ACTIVATION_TOKEN` and
   `DESKTOP_STARTUP_ID` in its environment (the `Gdk.AppLaunchContext`; launched with a null
   context, neither is set). A desktop entry whose `Exec` fails to execute did not make `launch()`
