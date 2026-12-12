@@ -59,4 +59,4 @@ npm run prefs:host      # preferences UI standalone under gjs
 
 ## License
 
-GPL-3.0-or-later.
+[GPL-3.0-or-later](LICENSE)
