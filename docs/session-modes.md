@@ -5,7 +5,7 @@ Why `metadata.json` sets `session-modes` to `["user", "unlock-dialog"]`, the loc
 `metadata.json` sets `"session-modes": ["user", "unlock-dialog"]`. Justification: it is needed so
 that unlock does not re-apply every target over hand-set themes. The extension draws no UI; on the
 lock screen it only keeps its gsettings watchers, and its shell-theme write is deferred while
-locked (see "When writes happen" in [targets.md](targets.md)). With `["user"]` alone the shell disables it on
+locked (see the shell-target deferral in [targets.md](targets.md)). With `["user"]` alone the shell disables it on
 lock and enables it on unlock, and enable re-applies every target, overwriting hand-set values.
 Verified headless (lock via `org.gnome.ScreenSaver.Lock`, unlock via
 `SetActive false`, `GetActive` confirmed both): with `unlock-dialog` the state stayed `ACTIVE`
@@ -23,5 +23,5 @@ second lock cycle changed nothing. With both enabled at shell start (the login c
 `[user-theme-sync, probe, aaa]`) two lock cycles rewrote nothing.
 
 Nested testing: `gnome-shell --devkit` is listed in `gnome-shell --help` on this host and
-`mutter-devkit` 51.1 is installed (`rpm -q mutter-devkit`; `/usr/libexec/mutter-devkit`).
+`mutter-devkit` 51.2 is installed (`rpm -q mutter-devkit`; `/usr/libexec/mutter-devkit`).
 Unverified: no devkit session has been run for this repo.

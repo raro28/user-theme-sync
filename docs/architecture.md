@@ -68,7 +68,7 @@ The GUI connects to the backend and holds no logic.
   shows as a toast (`launchOrToast`, `src/ui/toast.ts`, shared with the Open Mural row); it shows while
   `StatusSnapshot.controlCenterInstalled`. The page writes none of gsd-color's keys.
 - `src/dev/` — standalone gjs host for `src/ui/` with a fake catalog and fake status, and
-  `pageCheck.ts`, `lifecycleCheck.ts` (`npm run check:gjs`, see [CLAUDE.md](../CLAUDE.md) "Build & verify loop")
+  `pageCheck.ts`, `lifecycleCheck.ts` (`npm run check:gjs`, see [prefs-dev-host.md](prefs-dev-host.md))
   (development only; not shipped).
 
 esbuild bundles `src/extension.ts` and `src/prefs.ts` separately (ESM) with `gi://*` and

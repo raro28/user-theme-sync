@@ -1,6 +1,6 @@
 # Runtime verification
 
-Which check covers which code, the headless gnome-shell method, and the runs performed.
+The headless gnome-shell method and the runs performed.
 
 Which check covers which code:
 

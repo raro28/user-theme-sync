@@ -1,6 +1,6 @@
 # Night Light follow
 
-The opt-in follow of gsd-color's NightLightActive and the measured behavior of NightLightActive.
+The opt-in follow of gsd-color's `NightLightActive` and the facts measured about it.
 
 Opt-in (`follow-night-light`, default `false`; prefs row "Dark Style Follows Night Light"). While on,
 `org.gnome.desktop.interface color-scheme` follows gsd-color's `NightLightActive`: `prefer-dark`

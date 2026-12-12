@@ -1,6 +1,6 @@
 # Relationship to per-monitor-wallpaper and Mural
 
-How wallpaper handling is split between this extension, per-monitor-wallpaper and Mural.
+How wallpaper handling is split between this extension, per-monitor-wallpaper and Mural. Sibling paths (`../mural`, `../per-monitor-wallpaper`) are relative to the repo root.
 
 - **Wallpaper** is not applied by this extension. `../per-monitor-wallpaper` (3.0.0+) follows
   `color-scheme` itself, reading `~/.config/per-monitor-wallpaper/config.json` in the shape
