@@ -29,6 +29,18 @@ per-mode (light/dark) set of themes and wallpapers.
 
 ## Install
 
+From [COPR](https://copr.fedorainfracloud.org/coprs/raro28/wdm/) (Fedora 45 x86_64):
+
+```bash
+sudo dnf copr enable raro28/wdm
+sudo dnf install gnome-shell-extension-user-theme-sync
+```
+
+The package does not enable the extension. Log out and back in once, then run
+`gnome-extensions enable user-theme-sync@ekthor`.
+
+From source:
+
 ```bash
 ./install.sh            # build dist/ and symlink it into the extensions dir (--copy, --uninstall)
 ```
