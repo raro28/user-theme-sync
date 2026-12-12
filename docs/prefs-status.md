@@ -9,7 +9,7 @@ it fails), `perMonitorWallpaper` (`perMonitorWallpaperStatus()` plus `state`, th
 `libadwaita` (`status`, `conflicts`, `error`, `themed` of `libadwaitaStatus(settings)`, for both modes),
 `muralInstalled` (`muralApp() !== null`), `controlCenterInstalled` (`controlCenterApp() !== null`). It re-queries at once on `org.gnome.desktop.interface
 color-scheme` and `org.gnome.shell enabled-extensions` / `disabled-extensions` changes and on the
-shell's `ExtensionStateChanged` D-Bus signal for User Themes or Per-Monitor Wallpaper (one
+shell's `ExtensionStateChanged` D-Bus signal for User Themes or [Per-Monitor Wallpaper](https://github.com/raro28/per-monitor-wallpaper) (one
 subscription, filtered by UUID), and 300 ms
 after the last change of this extension's keys, so the shell's override sync has run, or after
 the last event of a `Gio.FileMonitor` (`WATCH_MOVES`) on `$XDG_CONFIG_HOME/gtk-4.0` and on
