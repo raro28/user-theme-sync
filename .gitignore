@@ -4,4 +4,3 @@ dist/
 .dev-build/
 *.tar.gz
 *.zip
-docs/superpowers/
