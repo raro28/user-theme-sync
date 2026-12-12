@@ -22,7 +22,7 @@ The GUI connects to the backend and holds no logic.
   `userThemesStatus` and `perMonitorWallpaperStatus` (installed, enabled), `enableUserThemes`),
   `libadwaita.ts` (`themeGtk4Css`, `modeThemes`, `inspectLibadwaita`, `syncLibadwaita`,
   `libadwaitaStatus`), `signals.ts` (`SignalConnections`: handler ids, one `disconnectAll()`),
-  `mural.ts` (`muralApp`; `launchMural(context)`: launches the Mural app via
+  `mural.ts` (`muralApp`; `launchMural(context)`: launches the [Mural](https://github.com/raro28/mural) app via
   `GioUnix.DesktopAppInfo` with the caller's `Gio.AppLaunchContext`, throws when it is not
   installed or the launch fails), `controlCenter.ts` (`controlCenterApp`; `launchNightLightSettings(context)`:
   runs `gnome-control-center display`, the panel that holds Night Light), `nightLight.ts`

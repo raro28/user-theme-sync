@@ -174,9 +174,9 @@ below.
   `config.json` inode, mtime, size and sha256 and the dir listing were unchanged; all 4 windows
   and 3 editors were finalized before the prefs process exited idle (the editor of the last
   window was not, within the 8 s before exit).
-- Mural 2.1.0 editor (real prefs, `gnome-extensions prefs`, two virtual monitors, a seeded two-mode
-  v2 `config.json` with generated images, one monitor with its own picture and one inheriting the
-  default, a 1 s `System.gc()` timer prepended to the installed `prefs.js`, `GDK_DEBUG=no-portals`
+- [Mural](https://github.com/raro28/mural) 2.1.0 editor (real prefs, `gnome-extensions prefs`, two virtual
+  monitors, a seeded two-mode v2 `config.json` with generated images, one monitor with its own picture and one
+  inheriting the default, a 1 s `System.gc()` timer prepended to the installed `prefs.js`, `GDK_DEBUG=no-portals`
   for GTK's own file dialog because the portal chooser is absent headless): the toggle switched the
   editor Light to Dark and back after the GC wait; the Default Wallpaper row's fit menu wrote
   `dark.default.mode`, the row's file dialog (typed path) wrote `dark.default.file` and kept the
@@ -190,9 +190,9 @@ below.
   context, neither is set). A desktop entry whose `Exec` fails to execute did not make `launch()`
   throw on this host (GLib reports no error; a plain gjs probe got `true`), so the toast path is
   covered by `pageCheck.ts` only.
-- Per-Monitor Wallpaper (installed in `/usr/share/gnome-shell/extensions` on this host): not
-  enabled → description "Wallpapers for the dark style." and the hint "Per-Monitor Wallpaper is
-  not enabled"; `gnome-extensions enable` → "Applied by Per-Monitor Wallpaper while the system
-  style is dark.", hint hidden, without reopening; `disable-user-extensions true`
+- [Per-Monitor Wallpaper](https://github.com/raro28/per-monitor-wallpaper) (installed in
+  `/usr/share/gnome-shell/extensions` on this host): not enabled → description "Wallpapers for the dark style." and
+  the hint "Per-Monitor Wallpaper is not enabled"; `gnome-extensions enable` → "Applied by Per-Monitor Wallpaper
+  while the system style is dark.", hint hidden, without reopening; `disable-user-extensions true`
   (enabled-extensions unchanged, state `INACTIVE` through `ExtensionStateChanged`) → "Per-Monitor
   Wallpaper is enabled but not running"; reverting hid it.

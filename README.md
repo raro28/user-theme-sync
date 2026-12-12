@@ -13,7 +13,7 @@ per-mode (light/dark) set of themes and wallpapers.
 - Per-mode GTK3, icon, cursor and shell theme.
 - Optional libadwaita override: libadwaita apps opened after it is turned on follow each light/dark switch while running.
 - Optional Dark Style Follows Night Light: sets `color-scheme` dark while GNOME Night Light is on, light while it is off.
-- Mural's per-monitor wallpaper editor per mode, embedded in the preferences.
+- [Mural](https://github.com/raro28/mural)'s per-monitor wallpaper editor per mode, embedded in the preferences.
 
 ## Requires / Works with
 
@@ -22,10 +22,10 @@ per-mode (light/dark) set of themes and wallpapers.
 | GNOME Shell 51 | the extension | yes |
 | GTK 4, libadwaita, Glycin | the preferences and the wallpaper editor | yes |
 | GNOME **User Themes** extension | the shell theme; the other targets work without it | optional |
-| **Per-Monitor Wallpaper** >= 3.0.0 | applying the wallpapers picked in the editor | optional |
+| **[Per-Monitor Wallpaper](https://github.com/raro28/per-monitor-wallpaper)** >= 3.0.0 | applying the wallpapers picked in the editor | optional |
 | GNOME Settings Daemon (`gsd-color`) | Dark Style Follows Night Light | optional |
 | GNOME Settings (`gnome-control-center`) | the Night Light Settings button | optional |
-| **Mural** app | the Open Mural row; use >= 2.0.0 (older versions write a top-level `monitors` that Per-Monitor Wallpaper ignores). The editor itself is bundled | optional |
+| **[Mural](https://github.com/raro28/mural)** app | the Open Mural row; use >= 2.0.0 (older versions write a top-level `monitors` that [Per-Monitor Wallpaper](https://github.com/raro28/per-monitor-wallpaper) ignores). The editor itself is bundled | optional |
 
 ## Install
 

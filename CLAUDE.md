@@ -16,9 +16,9 @@ Style page lists the scanned themes, edits the settings keys and shows live User
 libadwaita status (verified headless, see
 [docs/runtime-verification.md](docs/runtime-verification.md)).
 
-The Wallpaper page embeds Mural's editor, which writes the config that per-monitor-wallpaper
-reads; this extension applies no wallpaper itself. Details:
-[docs/related-projects.md](docs/related-projects.md).
+The Wallpaper page embeds [Mural](https://github.com/raro28/mural)'s editor, which writes the config that
+[per-monitor-wallpaper](https://github.com/raro28/per-monitor-wallpaper) reads; this extension applies no wallpaper
+itself. Details: [docs/related-projects.md](docs/related-projects.md).
 
 Load-bearing: the GSettings schema and its key names, in
 [docs/settings-contract.md](docs/settings-contract.md).
@@ -145,7 +145,9 @@ Detail that a session needs only for a specific task (not auto-loaded — read o
 - [docs/night-light-follow.md](docs/night-light-follow.md) — Night Light follow behavior and measured `NightLightActive` facts.
 - [docs/settings-contract.md](docs/settings-contract.md) — GSettings schema and key names (load-bearing).
 - [docs/user-themes-dependency.md](docs/user-themes-dependency.md) — User Themes extension dependency, status and prefs banner.
-- [docs/related-projects.md](docs/related-projects.md) — wallpaper handling split with per-monitor-wallpaper and Mural.
+- [docs/related-projects.md](docs/related-projects.md) — wallpaper handling split with
+  [per-monitor-wallpaper](https://github.com/raro28/per-monitor-wallpaper) and
+  [Mural](https://github.com/raro28/mural).
 - [docs/session-modes.md](docs/session-modes.md) — `session-modes` justification, lock re-apply behavior, nested testing.
 - [docs/prefs-dev-host.md](docs/prefs-dev-host.md) — running the standalone prefs host with
   fakes, the `ModeView` binding rule, what the GJS checks cover. Read before editing `src/ui/*`.

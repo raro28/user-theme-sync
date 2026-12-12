@@ -21,7 +21,7 @@ notifying. Rule: no `bind_property` on a `ModeView`. Each toggle group's `notify
 handler (`modeSwitcherGroup`, `src/ui/perMode.ts`) holds it for the page's lifetime; dependents,
 the other toggle group included, use `watch()`, whose handler on the `ModeView` holds what it
 updates.
-The wallpaper editor (`src/ui/wallpaper.ts`) is Mural's `WallpaperEditor` with
+The wallpaper editor (`src/ui/wallpaper.ts`) is [Mural](https://github.com/raro28/mural)'s `WallpaperEditor` with
 `show_mode_toggle: false`; `ModeView.watch()` sets its `mode`, and the section box holds its widget.
 The editor draws its own boxed list (the Default Wallpaper row below the monitor arrangement), so
 it is a plain child of the group (`editorSection`), not wrapped in an `Adw.PreferencesRow`. The section
@@ -30,9 +30,9 @@ list in the group's own listbox draws a line. The "Open Mural" row below the edi
 `StatusSnapshot.muralInstalled` and calls
 `PrefsStatus.openMural(context)` with its display's `Gdk.AppLaunchContext`; a thrown error shows as a
 toast in the nearest `Adw.ToastOverlay` (the `Adw.PreferencesWindow`'s own). Above
-the editor, a warning row shows while Per-Monitor Wallpaper's `extensionProblem` is not `ok`
-(not installed, not enabled, failed to load, enabled but not running), and the group description
-names Per-Monitor Wallpaper as applying the wallpapers only while it is `ok`. The editor is real in
+the editor, a warning row shows while [Per-Monitor Wallpaper](https://github.com/raro28/per-monitor-wallpaper)'s
+`extensionProblem` is not `ok` (not installed, not enabled, failed to load, enabled but not running), and the group
+description names Per-Monitor Wallpaper as applying the wallpapers only while it is `ok`. The editor is real in
 the host too: it reads, watches and writes
 `$XDG_CONFIG_HOME/per-monitor-wallpaper/config.json` (`GLib.get_user_config_dir()`), and its
 tiles are the display's monitors by connector. Point it at a sandbox config with
@@ -49,8 +49,8 @@ installed. A window opens on the user's display.
 
 In the window: a menu button the host adds to the window's header bar flips fake status
 (dark style, User Themes installed / enabled / failed to load, user-owned `~/.config/gtk-4.0/gtk.css`, override
-record not writable, Per-Monitor Wallpaper installed / enabled / failed to load, Mural installed,
-Mural launch fails). Start-up flags:
+record not writable, [Per-Monitor Wallpaper](https://github.com/raro28/per-monitor-wallpaper) installed / enabled /
+failed to load, [Mural](https://github.com/raro28/mural) installed, Mural launch fails). Start-up flags:
 
 ```bash
 npm run prefs:host -- --style=dark --user-themes=on|off|missing|failed --pmw=on|off|missing|failed --libadwaita=on --conflict=on --error=on --mural=on|off --mural-launch=ok|fail --settings=on|off --settings-launch=ok|fail --night-light=off|auto|manual|missing --size=680x860
@@ -65,7 +65,7 @@ npm run prefs:host -- --style=dark --user-themes=on|off|missing|failed --pmw=on|
   drives the theme groups and the embedded `WallpaperEditor`'s `mode` before and after forced
   `System.gc()` (the check holds no JS reference to the editor across GC); the Open Mural row
   follows `muralInstalled`, passes a `Gdk.AppLaunchContext` and shows a failed launch as a toast;
-  the wallpaper group's description and Per-Monitor Wallpaper hint for each `extensionProblem`;
+  the wallpaper group's description and [Per-Monitor Wallpaper](https://github.com/raro28/per-monitor-wallpaper) hint for each `extensionProblem`;
   rows for values not in the catalog (`(not installed)`, `Don’t change` clears it, external key
   changes rebuild the items); the libadwaita group's switch subtitle and visible rows for
   `disabled`, `active`, `conflict`, `error`, and the mode row's support label following `themed`; the User Themes banner states; the Dark Style Follows Night Light row
