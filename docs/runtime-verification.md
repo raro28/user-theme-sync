@@ -185,6 +185,18 @@ below.
   process: 0 `JS ERROR`, 0 `CRITICAL` in the shell and prefs logs. The editor is a plain child of the
   group because it draws its own boxed list; the screenshot showed the Default Wallpaper list as one
   card, not nested in another card.
+- Mural 2.2.0 editor (real prefs, `gnome-extensions prefs`, two virtual monitors, `dist/` built from the
+  `package-lock.json` commit `6858dc9`, a seeded two-mode `config.json` with generated images: Light with a default and
+  an own entry for `Meta-0`, Dark with an own entry for `Meta-0` and no default; the Extensions app activated through a
+  private D-Bus service file whose wrapper keeps its stderr, a driver prepended to the installed `prefs.js` that opened
+  each tile's fit-mode popover and logged its labels, `Main.overview.hide()` through `Eval`, screenshots through the
+  probe extension): the Wallpaper page showed the editor (two tiles, Default Wallpaper row, Open Mural). The `Meta-0`
+  popover listed Zoom, Fill, Fit, Center and "Use Default" in Light and "Inherit" in Dark; `Meta-1` (inheriting) had no
+  removal item in either. Activating `tile.use-default` (Light) and `tile.inherit` (Dark) removed `light.monitors["Meta-0"]` and
+  `dark.monitors["Meta-0"]` and left `light.default`. 3 open/close cycles in one prefs process (each: Wallpaper page,
+  Light and Dark toggle, every popover): the labels were identical in each cycle; 0 `JS ERROR`, 0 `CRITICAL` in the shell and
+  prefs logs. Not re-run on 2.2.0: the Default Wallpaper row's fit menu, its file dialog and clear button, the GC wait,
+  and the no-op click (a removal of an already removed entry) that emits no `entry-written`.
 - Open Mural: it started `gjs -m /usr/share/mural/mural.js` with `XDG_ACTIVATION_TOKEN` and
   `DESKTOP_STARTUP_ID` in its environment (the `Gdk.AppLaunchContext`; launched with a null
   context, neither is set). A desktop entry whose `Exec` fails to execute did not make `launch()`
