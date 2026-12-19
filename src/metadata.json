@@ -6,6 +6,6 @@
   "settings-schema": "org.gnome.shell.extensions.user-theme-sync",
   "session-modes": ["user", "unlock-dialog"],
   "url": "https://github.com/raro28/user-theme-sync",
-  "version": 5,
-  "version-name": "0.4.0"
+  "version": 6,
+  "version-name": "0.4.1"
 }
