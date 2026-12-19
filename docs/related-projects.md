@@ -14,9 +14,9 @@ How wallpaper handling is split between this extension,
 - **[Mural](https://github.com/raro28/mural)** ([`../mural`](https://github.com/raro28/mural), GTK4/libadwaita app) — the Wallpaper
   page embeds Mural's kit `WallpaperEditor`, which writes `<mode>.monitors[connector]` of that file when a wallpaper or
   fit mode is picked, and `<mode>.default` from its Default Wallpaper row (a monitor without its own
-  entry shows and gets the default; a tile's fit menu has "Use Default", which removes that
-  monitor's entry). It emits `entry-written` for those writes too (connector `''` = the default,
-  file `''` = a removal); no code in this repo connects to it. Dependency `"mural": "github:raro28/mural#v2.1.0"` (package export `.` →
+  entry shows and gets the default; a tile's fit menu has "Use Default", or "Inherit" while the edited style has no default, which
+  removes that monitor's entry). It emits `entry-written` for those writes too (connector `''` = the default,
+  file `''` = a removal), not for a removal of an entry that is already gone; no code in this repo connects to it. Dependency `"mural": "github:raro28/mural#v2.2.0"` (package export `.` →
   [`src/kit/index.ts`](https://github.com/raro28/mural/blob/main/src/kit/index.ts), TypeScript source type-checked by `npm run check`),
   bundled by esbuild into `dist/prefs.js`. The kit imports `gi://Gly` and `gi://GlyGtk4` (glycin) for thumbnails.
   The Mural app needs no install for the editor; use app >= 2.0.0: v1.0.2's `config.ts` writes a
